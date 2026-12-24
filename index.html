@@ -2817,6 +2817,7 @@ const ICONS = {
   heart: '<path d="M12 20.2s-7.4-4.4-7.4-10.3A4.2 4.2 0 0112 7.2a4.2 4.2 0 017.4 2.7c0 5.9-7.4 10.3-7.4 10.3z"/>',
   bowl: '<path d="M3.2 12h17.6a8.8 8.8 0 01-17.6 0z"/><path d="M8 8.2c0-2 1-3.1 1-5M12 8.2c0-2 1-3.1 1-5M16 8.2c0-2 1-3.1 1-5"/>',
   pill: '<path d="M10.6 20.4a5 5 0 01-7-7l6-6a5 5 0 017 7l-6 6z"/><path d="M7.1 10.1l6.8 6.8"/>',
+  mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 6l9 6 9-6"/>',
 };
 
 function ic(name, size = 20, cls = '') {
@@ -3257,6 +3258,19 @@ function phoneIntl(phone) {
 function waLink(phone, text) {
   const p = phoneIntl(phone);
   return `https://wa.me/${p}${text ? `?text=${encodeURIComponent(text)}` : ''}`;
+}
+function smsLink(phone, text) {
+  const p = phoneIntl(phone);
+  return `sms:?body=${encodeURIComponent(text || '')}`;
+}
+function mailLink(email, text) {
+  return `mailto:${encodeURIComponent(email)}?subject=Stockpoint order&body=${encodeURIComponent(text || '')}`;
+}
+const SHOP_EMAIL = 'orders@deskamarx.workers.dev';
+function orderEmail(o) {
+  if (!o) return SHOP_EMAIL;
+  if (o.customerId) { const c = findCustomer(o.customerId); if (c && c.email) return c.email; }
+  return SHOP_EMAIL;
 }
 function openExternal(url) {
   const win = window.open(url, '_blank', 'noopener,noreferrer');
@@ -3989,6 +4003,24 @@ function buildNotifications() {
       action: 'held',
     });
   }
+  const shippedOrders = S.orders.filter((o) => o.fulfilment === 'shipped' && o.tracking);
+  if (shippedOrders.length) {
+    items.push({
+      tone: 'amber', icon: 'truck',
+      title: `${shippedOrders.length} order${shippedOrders.length === 1 ? '' : 's'} in transit`,
+      sub: shippedOrders.slice(0, 2).map((o) => o.tracking || o.invoice).join(', ') + (shippedOrders.length > 2 ? ` +${shippedOrders.length - 2} more` : ''),
+      action: 'go', go: 'orders', filter: 'shipped',
+    });
+  }
+  const deliveredOrders = S.orders.filter((o) => o.fulfilment === 'delivered');
+  if (deliveredOrders.length) {
+    items.push({
+      tone: 'lime', icon: 'checkCircle',
+      title: `${deliveredOrders.length} order${deliveredOrders.length === 1 ? '' : 's'} delivered`,
+      sub: deliveredOrders.slice(0, 2).map((o) => o.invoice).join(', ') + (deliveredOrders.length > 2 ? ` +${deliveredOrders.length - 2} more` : ''),
+      action: 'go', go: 'orders', filter: 'delivered',
+    });
+  }
   const dueSoon = low.length > 0 && S.settings.pvTarget > 0 && monthPv() < S.settings.pvTarget;
   if (dueSoon) {
     const pct = Math.round((monthPv() / S.settings.pvTarget) * 100);
@@ -4014,7 +4046,9 @@ function notifCount() {
   const low = lowStockProducts().length;
   const dues = dueOrders().length;
   const packed = S.orders.filter((o) => o.fulfilment === 'packed' && o.paid).length;
-  return low + dues + packed + S.holds.length;
+  const shipped = S.orders.filter((o) => o.fulfilment === 'shipped' && o.tracking).length;
+  const delivered = S.orders.filter((o) => o.fulfilment === 'delivered').length;
+  return low + dues + packed + shipped + delivered + S.holds.length;
 }
 
 function openNotifs() {
@@ -4681,6 +4715,10 @@ function viewOrders() {
   for (const [key] of ORDER_FILTERS) counts[key] = S.orders.filter((o) => orderMatchesFilter(o, key)).length;
   const dueAmt = dueOrders().reduce((s, o) => s + o.total, 0);
   const pendingShip = S.orders.filter((o) => o.fulfilment === 'packed' || o.fulfilment === 'shipped').length;
+  const activeOrdersList = S.orders.filter((o) => o.fulfilment !== 'cancelled');
+  const orderRevenue = activeOrdersList.reduce((s, o) => s + o.total, 0);
+  const orderAvg = activeOrdersList.length ? orderRevenue / activeOrdersList.length : 0;
+  const cancelledCount = S.orders.filter((o) => o.fulfilment === 'cancelled').length;
   return `<div class="rise">
     ${pageHead('Fulfilment', 'Every order, <em>in order</em>', 'Payments, packing, courier tracking and receipts — all in one calm queue.', `<button class="btn btn--ghost" type="button" data-action="export-orders">${ic('download', 16)} Export CSV</button><button class="btn btn--dark" type="button" data-go="pos">${ic('plus', 16)} New sale</button>`)}
     <div class="mini-strip">
@@ -4688,6 +4726,9 @@ function viewOrders() {
       <span class="mini-stat">${ic('truck', 14)} <b>${pendingShip}</b> to dispatch</span>
       <span class="mini-stat ${dueAmt > 0 ? 'mini-stat--warn' : ''}">${ic('wallet', 14)} <b>${money(dueAmt)}</b> outstanding dues</span>
       <span class="mini-stat">${ic('checkCircle', 14)} <b>${fmt(S.orders.filter((o) => o.fulfilment === 'delivered' || o.fulfilment === 'completed').length)}</b> closed happily</span>
+      <span class="mini-stat">${ic('chart', 14)} <b>${money(orderRevenue)}</b> total revenue</span>
+      <span class="mini-stat">${ic('box', 14)} <b>${money(orderAvg)}</b> avg order</span>
+      <span class="mini-stat">${ic('xCircle', 14)} <b>${cancelledCount}</b> cancelled</span>
     </div>
     <section class="card panel orders-panel">
       <div class="list-toolbar">
@@ -5521,6 +5562,7 @@ function openOrderDrawer(id) {
     <div class="drawer__foot">
       <button class="icon-btn" type="button" data-action="print-receipt" data-id="${esc(o.id)}" aria-label="Print receipt" title="Print receipt">${ic('printer', 17)}</button>
       <button class="icon-btn" type="button" data-action="share-order" data-id="${esc(o.id)}" aria-label="Share on WhatsApp" title="Share on WhatsApp">${ic('chat', 17)}</button>
+      <button class="icon-btn" type="button" data-action="open-share-menu" data-id="${esc(o.id)}" aria-label="Share order" title="Share order">${ic('external', 17)}</button>
       ${canCancel ? `<button class="btn btn--danger btn--sm" type="button" data-action="order-cancel" data-id="${esc(o.id)}" title="Cancel order and return items to stock">${ic('xCircle', 14)} Cancel</button>` : ''}
       ${isActive ? primary : `<button class="btn btn--dark" type="button" data-action="sell-again" data-id="${esc(o.id)}">${ic('refresh', 15)} Sell again</button>`}
     </div>`;
@@ -5530,6 +5572,22 @@ function openOrderDrawer(id) {
 function refreshOrderView(id) {
   if (currentRoute === 'orders' || currentRoute === 'dashboard') render();
   if (findOrder(id)) openOrderDrawer(id);
+}
+
+function openShareMenu(id) {
+  const o = findOrder(id);
+  if (!o) { toast('Order not found', 'warn'); return; }
+  const text = receiptShareText(o);
+  openModal(`
+    ${modalHead('Share order', `Share ${esc(o.invoice)} with a customer or courier.`, 'Share')}
+    <div class="modal__body">
+      <div class="stack">
+        <button class="btn btn--soft btn--block" type="button" data-action="open-share-whatsapp" data-id="${esc(o.id)}">${ic('chat', 16)} WhatsApp</button>
+        <button class="btn btn--soft btn--block" type="button" data-action="open-share-sms" data-id="${esc(o.id)}">${ic('phone', 16)} SMS</button>
+        <button class="btn btn--soft btn--block" type="button" data-action="open-share-email" data-id="${esc(o.id)}">${ic('mail', 16)} Email</button>
+        <button class="btn btn--ghost btn--block" type="button" data-action="copy-order-text" data-id="${esc(o.id)}">${ic('copy', 16)} Copy order text</button>
+      </div>
+    </div>`, { cls: 'modal--sm', label: 'Share order' });
 }
 
 function markOrderPaid(id) {
@@ -6278,6 +6336,11 @@ function handleAction(action, el) {
     }
     case 'print-receipt': { const o = findOrder(data.id); if (o) printReceipt(o); break; }
     case 'share-receipt': case 'share-order': { const o = findOrder(data.id); if (o) shareReceipt(o); break; }
+    case 'open-share-menu': openShareMenu(data.id); break;
+    case 'open-share-whatsapp': { const o = findOrder(data.id); if (o) shareReceipt(o); break; }
+    case 'open-share-sms': { const o = findOrder(data.id); if (o) { const customer = o.customerId ? findCustomer(o.customerId) : null; const phone = customer && customer.phone ? customer.phone : S.settings.whatsapp; openExternal(smsLink(phone, receiptShareText(o))); break; } }
+    case 'open-share-email': { const o = findOrder(data.id); if (o) openExternal(mailLink(orderEmail(o), receiptShareText(o))); break; }
+    case 'copy-order-text': { const o = findOrder(data.id); if (o) copyText(receiptShareText(o), 'Order text copied'); break; }
     case 'copy-tracking': { const o = findOrder(data.id); if (o && o.tracking) copyText(o.tracking, 'Tracking number copied'); break; }
     case 'export-orders': ordersCSV(filteredOrders(), 'orders'); break;
 
