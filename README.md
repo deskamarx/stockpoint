@@ -7,9 +7,7 @@ fulfilment, inventory, customers, reports, a PV planner and shop settings.
 orange prices, green Add buttons on product cards and a floating dark pill mobile navigation — inspired by the supplied
 mobile food-ordering UI reference.
 
-Enhancements: order share menu with WhatsApp / SMS / Email / copy, in-app notifications for shipped and delivered orders,
-order history stats (total revenue, average order, cancellations) on the Orders screen, and the order drawer now exposes
-the share menu next to print and WhatsApp share.
+Enhancements: order share menu (WhatsApp / SMS / Email / copy), ship-order modal with courier/tracking/note, tracking edit + "Send update" message, in-app notification log (persisted, unread badge) for shipped/delivered events, order history stats (total revenue, average order, cancellations), customer email/SMS actions, and print services for receipts, order lists, and sales reports.
 
 - **Live web app:** https://deskamarx.github.io/stockpoint/
 - **Android APK (signed release):** https://github.com/deskamarx/stockpoint/releases/tag/v2.1.0
@@ -128,7 +126,7 @@ It then writes the same HTML to `../index.html` and `../dxn-stockpoint.html`.
 | `assets/catalog.json` | The 47-product DXN catalogue: SKU, name, category, retail/member price, PV, source image |
 | `assets/products/` | Product photographs (43 unique files) |
 | `vendor/` | Embedded fonts |
-| `test/smoke.cjs` | End-to-end DOM test harness (163 checks) |
+| `test/smoke.cjs` | End-to-end DOM test harness (167 checks) |
 | `test/textscan.cjs` | Scans every route and overlay for stray `undefined`, `NaN`, `[object Object]`, `null` text |
 
 ### Common customisations
@@ -153,7 +151,7 @@ runtime.
 ```bash
 # from stockpoint-src/
 npm install --no-save happy-dom          # or point NODE_PATH at an existing install
-node test/smoke.cjs                      # 163 checks: 163 passed
+node test/smoke.cjs                      # 167 checks: 167 passed
 node test/textscan.cjs                   # 0 stray values, 0 errors
 ```
 
@@ -168,7 +166,7 @@ shortcuts; notifications, help, More sheet, sidebar; the skip link and in-page h
 ### Verified in this build
 
 - Build freshness: both outputs are byte-identical and rebuilt after the last source edit.
-- 163/163 smoke checks pass with zero runtime errors; 5 runtime-only `.js` files pass `node --check`.
+- 167/167 smoke checks pass with zero runtime errors; 5 runtime-only `.js` files pass `node --check`.
 - `textscan` reports zero `undefined`／`NaN`／`[object Object]`／`null` text across routes, modals, drawers and sheets.
 - Every `<button>` in the template and generated views has an explicit `type`; every `<img>` has `alt`; the template has no duplicate IDs; all CSS custom properties used are defined.
 - No missing/external resources: the only URL literals in the output are the SVG namespace, `wa.me` share links, the integration API base and the webhook URL.

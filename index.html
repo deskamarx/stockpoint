@@ -1433,6 +1433,24 @@ table.data .cell-actions { white-space: nowrap; text-align: right; }
   .print-root .receipt-paper { max-width: 380px; border: 0; box-shadow: none; border-radius: 0; padding: 0; margin: 0 auto; }
 }
 
+/* print docs (orders/report) */
+.print-doc { font-family: system-ui, -apple-system, sans-serif; color: #1a1a1a; max-width: 980px; margin: 0 auto; padding: 8px; }
+.print-doc h1 { font-size: 22px; margin: 0 0 4px; }
+.print-doc h2 { font-size: 14px; margin: 18px 0 8px; }
+.print-doc p { font-size: 12px; color: #555; margin: 0 0 10px; }
+.print-table { width: 100%; border-collapse: collapse; font-size: 11px; }
+.print-table th, .print-table td { border-bottom: 1px solid #ddd; padding: 6px 5px; text-align: left; vertical-align: top; }
+.print-table th { font-size: 10px; text-transform: uppercase; letter-spacing: .04em; color: #555; }
+.print-total { margin-top: 10px; font-size: 13px; font-weight: 700; color: #111; }
+.print-stats { display: grid; grid-template-columns: repeat(5, minmax(0,1fr)); gap: 8px; margin: 12px 0; }
+.print-stats div { border: 1px solid #ddd; border-radius: 10px; padding: 8px 10px; }
+.print-stats span { display:block; font-size:10px; color:#666; text-transform:uppercase; letter-spacing:.04em; }
+.print-stats b { display:block; font-size:16px; margin-top:4px; color:#111; }
+@media print {
+  .print-doc { padding: 0; max-width: none; }
+  .print-stats { grid-template-columns: repeat(5, minmax(0,1fr)); }
+}
+
 
 /* ==========================================================================
    Stockpoint v2 — responsive adaptations
@@ -2827,15 +2845,15 @@ function ic(name, size = 20, cls = '') {
 
 /* ------------------------------------------------------------------ seed cast */
 const CUSTOMER_SEED = [
-  { id: 'c1', name: 'Rahim Uddin', phone: '01711223344', type: 'member', address: 'Mohammadpur, Dhaka', note: 'Loves Lingzhi 3-in-1. Prefers evening calls.', days: 240 },
-  { id: 'c2', name: 'Nasrin Akter', phone: '01812334455', type: 'member', address: 'Shankar, Mohammadpur', note: 'Monthly supplement refill.', days: 180 },
-  { id: 'c3', name: 'Kamal Hossain', phone: '01913445566', type: 'member', address: 'Lalmatia, Dhaka', note: 'Coffee regular — Lion’s Mane.', days: 150 },
-  { id: 'c4', name: 'Farzana Yasmin', phone: '01614556677', type: 'member', address: 'Bosila, Mohammadpur', note: 'Reseller — buys GL Powder in pairs.', days: 125 },
-  { id: 'c5', name: 'Tanvir Ahmed', phone: '01515667788', type: 'retail', address: 'Asad Gate, Dhaka', note: 'Walk-in retail buyer.', days: 60 },
-  { id: 'c6', name: 'Shamima Begum', phone: '01716778899', type: 'member', address: 'Rayer Bazar, Dhaka', note: 'Morning customer. White Coffee.', days: 300 },
-  { id: 'c7', name: 'Imran Kabir', phone: '01817889900', type: 'retail', address: 'Dhanmondi, Dhaka', note: 'Gifts for family.', days: 45 },
-  { id: 'c8', name: 'Sadia Islam', phone: '01918990011', type: 'member', address: 'Town Hall, Mohammadpur', note: 'Skincare and personal care.', days: 90 },
-  { id: 'c9', name: 'Abdul Karim', phone: '01619001122', type: 'retail', address: 'Nurjahan Road, Mohammadpur', note: 'Buys Spirulina cereal.', days: 75 },
+  { id: 'c1', name: 'Rahim Uddin', phone: '01711223344', email: '', type: 'member', address: 'Mohammadpur, Dhaka', note: 'Loves Lingzhi 3-in-1. Prefers evening calls.', days: 240 },
+  { id: 'c2', name: 'Nasrin Akter', phone: '01812334455', email: '', type: 'member', address: 'Shankar, Mohammadpur', note: 'Monthly supplement refill.', days: 180 },
+  { id: 'c3', name: 'Kamal Hossain', phone: '01913445566', email: 'rahim@example.com', type: 'member', address: 'Lalmatia, Dhaka', note: 'Coffee regular — Lion’s Mane.', days: 150 },
+  { id: 'c4', name: 'Farzana Yasmin', phone: '01614556677', email: '', type: 'member', address: 'Bosila, Mohammadpur', note: 'Reseller — buys GL Powder in pairs.', days: 125 },
+  { id: 'c5', name: 'Tanvir Ahmed', phone: '01515667788', email: '', type: 'retail', address: 'Asad Gate, Dhaka', note: 'Walk-in retail buyer.', days: 60 },
+  { id: 'c6', name: 'Shamima Begum', phone: '01716778899', email: '', type: 'member', address: 'Rayer Bazar, Dhaka', note: 'Morning customer. White Coffee.', days: 300 },
+  { id: 'c7', name: 'Imran Kabir', phone: '01817889900', email: '', type: 'retail', address: 'Dhanmondi, Dhaka', note: 'Gifts for family.', days: 45 },
+  { id: 'c8', name: 'Sadia Islam', phone: '01918990011', email: '', type: 'member', address: 'Town Hall, Mohammadpur', note: 'Skincare and personal care.', days: 90 },
+  { id: 'c9', name: 'Abdul Karim', phone: '01619001122', email: '', type: 'retail', address: 'Nurjahan Road, Mohammadpur', note: 'Buys Spirulina cereal.', days: 75 },
 ];
 
 function mulberry32(seed) {
@@ -3261,7 +3279,10 @@ function waLink(phone, text) {
 }
 function smsLink(phone, text) {
   const p = phoneIntl(phone);
-  return `sms:?body=${encodeURIComponent(text || '')}`;
+  const body = encodeURIComponent(text || '');
+  // iOS uses &body=, Android commonly uses ?body=; use ?body= with number when available.
+  if (p) return `sms:${p}?body=${body}`;
+  return `sms:?body=${body}`;
 }
 function mailLink(email, text) {
   return `mailto:${encodeURIComponent(email)}?subject=Stockpoint order&body=${encodeURIComponent(text || '')}`;
@@ -3269,8 +3290,21 @@ function mailLink(email, text) {
 const SHOP_EMAIL = 'orders@deskamarx.workers.dev';
 function orderEmail(o) {
   if (!o) return SHOP_EMAIL;
-  if (o.customerId) { const c = findCustomer(o.customerId); if (c && c.email) return c.email; }
+  if (o.customerId) { const c = findCustomer(o.customerId); if (c && c.email) return String(c.email).trim(); }
   return SHOP_EMAIL;
+}
+function orderTrackingText(o) {
+  if (!o) return '';
+  const st = S.settings;
+  const parts = [
+    `*${st.name}*`,
+    `Order ${o.invoice}`,
+    o.courier ? `Courier: ${o.courier}` : null,
+    o.tracking ? `Tracking: ${o.tracking}` : null,
+    `Status: ${fulfilLabel(o.fulfilment)}`,
+    `Total: ${money(o.total)} (${o.paid ? 'Paid' : 'Due'})`,
+  ].filter(Boolean);
+  return parts.join('\n');
 }
 function openExternal(url) {
   const win = window.open(url, '_blank', 'noopener,noreferrer');
@@ -3751,6 +3785,50 @@ function printReceipt(order) {
   root.innerHTML = receiptHTML(order);
   window.print();
 }
+
+function printOrdersList(list) {
+  const root = document.getElementById('printRoot');
+  if (!root) return;
+  const rows = (list || []).map((o) => `<tr>
+    <td>${esc(o.invoice)}</td><td>${esc(dateTime(o.at))}</td><td>${esc(o.customerName || 'Walk-in')}</td>
+    <td>${esc(o.items.map(i=>i.name+' ×'+i.qty).join(', '))}</td>
+    <td style="text-align:right">${money(o.total)}</td>
+    <td>${esc(payLabel(o.method))}${o.paid ? '' : ' (Due)'}</td>
+    <td>${esc(fulfilLabel(o.fulfilment))}</td>
+  </tr>`).join('');
+  const total = (list||[]).reduce((s,o)=>s+num(o.total),0);
+  root.innerHTML = `<div class="print-doc">
+    <h1>${esc(S.settings.name)}</h1>
+    <p>Order list · ${esc(new Date().toLocaleString())} · ${(list||[]).length} orders</p>
+    <table class="print-table"><thead><tr><th>Invoice</th><th>Date</th><th>Customer</th><th>Items</th><th style="text-align:right">Amount</th><th>Payment</th><th>Status</th></tr></thead><tbody>${rows || '<tr><td colspan="7">No orders.</td></tr>'}</tbody></table>
+    <p class="print-total">Total: ${money(total)}</p>
+  </div>`;
+  window.print();
+}
+
+function printReportSummary() {
+  const root = document.getElementById('printRoot');
+  if (!root) return;
+  const d = reportData(U.repRange || 30);
+  const top = d.prods.slice(0, 10).map((p, i) => `<tr><td>${i+1}</td><td>${esc(p.name)}</td><td>${esc(p.category)}</td><td style="text-align:right">${p.units}</td><td style="text-align:right">${money(p.revenue)}</td></tr>`).join('');
+  const pay = Object.entries(d.pay).sort((a,b)=>b[1]-a[1]).map(([m,a])=>`<tr><td>${esc(payLabel(m))}</td><td style="text-align:right">${money(a)}</td></tr>`).join('');
+  root.innerHTML = `<div class="print-doc">
+    <h1>${esc(S.settings.name)} — Sales report</h1>
+    <p>Last ${U.repRange || 30} days · ${esc(new Date().toLocaleString())}</p>
+    <div class="print-stats">
+      <div><span>Revenue</span><b>${money(d.stats.revenue)}</b></div>
+      <div><span>Orders</span><b>${fmt(d.stats.orders)}</b></div>
+      <div><span>Items sold</span><b>${fmt(d.stats.items)}</b></div>
+      <div><span>PV</span><b>${fmt(d.stats.pv)}</b></div>
+      <div><span>Avg order</span><b>${money(d.stats.avg)}</b></div>
+    </div>
+    <h2>Payment mix</h2>
+    <table class="print-table"><thead><tr><th>Method</th><th style="text-align:right">Amount</th></tr></thead><tbody>${pay || '<tr><td colspan="2">No data</td></tr>'}</tbody></table>
+    <h2>Top products</h2>
+    <table class="print-table"><thead><tr><th>#</th><th>Product</th><th>Category</th><th style="text-align:right">Units</th><th style="text-align:right">Revenue</th></tr></thead><tbody>${top || '<tr><td colspan="5">No data</td></tr>'}</tbody></table>
+  </div>`;
+  window.print();
+}
 function shareReceipt(order) {
   const customer = order.customerId ? findCustomer(order.customerId) : null;
   const text = receiptShareText(order);
@@ -3956,8 +4034,32 @@ function closeSidebar() {
 }
 
 /* ------------------------------------------------------------------ notifications */
+const APP_NOTIF_KEY = 'stockpoint.v2.notifs';
+function loadAppNotifs() {
+  try { const raw = localStorage.getItem(APP_NOTIF_KEY); const list = raw ? JSON.parse(raw) : []; return Array.isArray(list) ? list : []; } catch (e) { return []; }
+}
+function saveAppNotifs(list) {
+  try { localStorage.setItem(APP_NOTIF_KEY, JSON.stringify((list || []).slice(0, 30))); } catch (e) { /* ignore */ }
+}
+function pushAppNotif(n) {
+  const list = loadAppNotifs();
+  list.unshift({ id: uid('n'), at: new Date().toISOString(), read: false, ...n });
+  saveAppNotifs(list);
+  if (S && S.settings) S.settings.notifCount = (list.filter(x => !x.read).length);
+}
+function markAppNotifsRead() { saveAppNotifs(loadAppNotifs().map(n => ({ ...n, read: true }))); }
+
 function buildNotifications() {
   const items = [];
+  const app = loadAppNotifs().slice(0, 5);
+  for (const n of app) {
+    items.push({
+      tone: n.tone || 'lime', icon: n.icon || 'info',
+      title: n.title || 'Update',
+      sub: (n.sub || '') + (n.at ? ` · ${timeAgo(n.at)}` : ''),
+      action: n.action || 'go', go: n.go || 'orders', filter: n.filter || '', id: n.idRef || '',
+    });
+  }
   const low = lowStockProducts();
   const out = low.filter((p) => p.stock <= 0);
   if (out.length) {
@@ -4003,12 +4105,12 @@ function buildNotifications() {
       action: 'held',
     });
   }
-  const shippedOrders = S.orders.filter((o) => o.fulfilment === 'shipped' && o.tracking);
+  const shippedOrders = S.orders.filter((o) => o.fulfilment === 'shipped');
   if (shippedOrders.length) {
     items.push({
       tone: 'amber', icon: 'truck',
       title: `${shippedOrders.length} order${shippedOrders.length === 1 ? '' : 's'} in transit`,
-      sub: shippedOrders.slice(0, 2).map((o) => o.tracking || o.invoice).join(', ') + (shippedOrders.length > 2 ? ` +${shippedOrders.length - 2} more` : ''),
+      sub: shippedOrders.slice(0, 2).map((o) => (o.tracking || o.invoice)).join(', ') + (shippedOrders.length > 2 ? ` +${shippedOrders.length - 2} more` : ''),
       action: 'go', go: 'orders', filter: 'shipped',
     });
   }
@@ -4016,7 +4118,7 @@ function buildNotifications() {
   if (deliveredOrders.length) {
     items.push({
       tone: 'lime', icon: 'checkCircle',
-      title: `${deliveredOrders.length} order${deliveredOrders.length === 1 ? '' : 's'} delivered`,
+      title: `${deliveredOrders.length} recent order${deliveredOrders.length === 1 ? '' : 's'} delivered`,
       sub: deliveredOrders.slice(0, 2).map((o) => o.invoice).join(', ') + (deliveredOrders.length > 2 ? ` +${deliveredOrders.length - 2} more` : ''),
       action: 'go', go: 'orders', filter: 'delivered',
     });
@@ -4046,13 +4148,14 @@ function notifCount() {
   const low = lowStockProducts().length;
   const dues = dueOrders().length;
   const packed = S.orders.filter((o) => o.fulfilment === 'packed' && o.paid).length;
-  const shipped = S.orders.filter((o) => o.fulfilment === 'shipped' && o.tracking).length;
-  const delivered = S.orders.filter((o) => o.fulfilment === 'delivered').length;
-  return low + dues + packed + shipped + delivered + S.holds.length;
+  const shipped = S.orders.filter((o) => o.fulfilment === 'shipped').length;
+  const appUnread = loadAppNotifs().filter(n => !n.read).length;
+  return low + dues + packed + shipped + S.holds.length + Math.min(9, appUnread);
 }
 
 function openNotifs() {
   const items = buildNotifications();
+  markAppNotifsRead();
   openModal(`
     ${modalHead('Shop <em>pulse</em>', 'A quick look at what needs your attention before you close the day.', 'Notifications')}
     <div class="modal__body">
@@ -4720,7 +4823,7 @@ function viewOrders() {
   const orderAvg = activeOrdersList.length ? orderRevenue / activeOrdersList.length : 0;
   const cancelledCount = S.orders.filter((o) => o.fulfilment === 'cancelled').length;
   return `<div class="rise">
-    ${pageHead('Fulfilment', 'Every order, <em>in order</em>', 'Payments, packing, courier tracking and receipts — all in one calm queue.', `<button class="btn btn--ghost" type="button" data-action="export-orders">${ic('download', 16)} Export CSV</button><button class="btn btn--dark" type="button" data-go="pos">${ic('plus', 16)} New sale</button>`)}
+    ${pageHead('Fulfilment', 'Every order, <em>in order</em>', 'Payments, packing, courier tracking and receipts — all in one calm queue.', `<button class="btn btn--ghost" type="button" data-action="print-orders">${ic('printer', 16)} Print list</button><button class="btn btn--ghost" type="button" data-action="export-orders">${ic('download', 16)} Export CSV</button><button class="btn btn--dark" type="button" data-go="pos">${ic('plus', 16)} New sale</button>`)}
     <div class="mini-strip">
       <span class="mini-stat">${ic('receipt', 14)} <b>${S.orders.length}</b> orders all-time</span>
       <span class="mini-stat">${ic('truck', 14)} <b>${pendingShip}</b> to dispatch</span>
@@ -4969,7 +5072,7 @@ function viewReports() {
   const label = days === 90 ? '90 days' : `${days} days`;
 
   return `<div class="rise">
-    ${pageHead('Insight', 'Know what’s <em>working</em>', 'Turn every sale into a clearer view of revenue, payment habits and the products pulling their weight.', `<div class="seg" role="group" aria-label="Report range">${[7, 30, 90].map((r) => `<button type="button" class="${days === r ? 'is-active' : ''}" aria-pressed="${days === r}" data-action="set-rep-range" data-range="${r}">${r}D</button>`).join('')}</div><button class="btn btn--ghost" type="button" data-action="export-sales">${ic('download', 16)} Export CSV</button>`)}
+    ${pageHead('Insight', 'Know what’s <em>working</em>', 'Turn every sale into a clearer view of revenue, payment habits and the products pulling their weight.', `<div class="seg" role="group" aria-label="Report range">${[7, 30, 90].map((r) => `<button type="button" class="${days === r ? 'is-active' : ''}" aria-pressed="${days === r}" data-action="set-rep-range" data-range="${r}">${r}D</button>`).join('')}</div><button class="btn btn--ghost" type="button" data-action="print-report">${ic('printer', 16)} Print</button><button class="btn btn--ghost" type="button" data-action="export-sales">${ic('download', 16)} Export CSV</button>`)}
     <section class="stats" aria-label="Performance summary">
       <article class="stat"><div class="stat__top"><span class="stat__label">Revenue · ${label}</span><span class="stat__icon stat__icon--lime">${ic('wallet', 17)}</span></div><div class="stat__value">${money(d.stats.revenue)}</div><div class="stat__foot">${trendBadge(revenueDelta)} <span>vs previous ${days} days</span></div></article>
       <article class="stat"><div class="stat__top"><span class="stat__label">Orders</span><span class="stat__icon stat__icon--amber">${ic('receipt', 17)}</span></div><div class="stat__value">${fmt(d.stats.orders)}</div><div class="stat__foot">${trendBadge(ordersDelta)} <span>${fmt(d.stats.items)} items sold</span></div></article>
@@ -5541,7 +5644,16 @@ function openOrderDrawer(id) {
       </div>
       <div class="order-status-row">${fulfilPill(o)}${paidPill(o)}${payPill(o.method)}</div>
       <div class="${timelineClass}">${steps.map((s) => `<div class="tl-step ${s.done ? 'is-done' : ''}"><span class="tl-dot">${ic('check', 9)}</span><span>${esc(s.label)}</span></div>`).join('')}</div>
-      ${o.tracking ? `<div class="order-sum" style="margin-top:11px;padding:11px 13px"><div class="sum-row"><span>Courier</span><b>${esc(o.courier || 'Courier')}</b></div><div class="sum-row"><span>Tracking</span><b class="mono" style="font-size:11.5px">${esc(o.tracking)}</b></div><button class="btn btn--soft btn--sm btn--block" style="margin-top:8px" type="button" data-action="copy-tracking" data-id="${esc(o.id)}">${ic('copy', 13)} Copy tracking number</button></div>` : ''}
+      <div class="order-sum" style="margin-top:11px;padding:11px 13px">
+        <div class="sum-row"><span>Courier</span><b>${esc(o.courier || 'Not assigned')}</b></div>
+        <div class="sum-row"><span>Tracking</span><b class="mono" style="font-size:11.5px">${esc(o.tracking || '—')}</b></div>
+        <div class="row" style="gap:8px;margin-top:10px;flex-wrap:wrap">
+          <button class="btn btn--soft btn--sm" type="button" data-action="order-edit-tracking" data-id="${esc(o.id)}">${ic('edit', 13)} Edit</button>
+          ${o.tracking ? `<button class="btn btn--soft btn--sm" type="button" data-action="copy-tracking" data-id="${esc(o.id)}">${ic('copy', 13)} Copy</button>` : ''}
+          <button class="btn btn--soft btn--sm" type="button" data-action="share-tracking" data-id="${esc(o.id)}">${ic('chat', 13)} Send update</button>
+        </div>
+        ${o.shipNote ? `<div class="cell-sub" style="margin-top:8px;white-space:normal">${esc(o.shipNote)}</div>` : ''}
+      </div>
       <div class="drawer-label">Items <span>${o.items.reduce((s, it) => s + it.qty, 0)} pcs · ${pvText(o.pv)}</span></div>
       <div>${o.items.map((it) => {
         const p = findProduct(it.sku);
@@ -5612,23 +5724,89 @@ function markOrderPacked(id) {
   render();
   toast(`${o.invoice} marked packed`, 'ok', 'box');
 }
-function shipOrder(id) {
+function openShipModal(id) {
+  const o = findOrder(id);
+  if (!o || o.fulfilment !== 'packed') { toast('Only packed orders can be shipped', 'warn'); return; }
+  const html = `
+    ${modalHead('Ship <em>order</em>', `Add courier and tracking for ${esc(o.invoice)}.`, 'Fulfilment')}
+    <form id="shipForm" data-id="${esc(o.id)}" novalidate>
+      <div class="modal__body">
+        <div class="form-grid">
+          <div class="field"><label for="shipCourier">Courier / delivery</label><input class="input" id="shipCourier" type="text" value="${esc(o.courier || '')}" maxlength="60" placeholder="e.g. Steadfast, Pathao, self-delivery"></div>
+          <div class="field"><label for="shipTracking">Tracking / reference</label><input class="input" id="shipTracking" type="text" value="${esc(o.tracking || '')}" maxlength="80" placeholder="Tracking number or note"></div>
+          <div class="field field--full"><label for="shipNote">Customer note <span class="muted" style="font-weight:500">(optional)</span></label><textarea class="textarea" id="shipNote" maxlength="200" placeholder="Delivery instruction or message to include..."></textarea></div>
+        </div>
+      </div>
+      <div class="modal__foot">
+        <button class="btn btn--ghost" type="button" data-action="close-modal">Cancel</button>
+        <button class="btn btn--dark" type="submit">${ic('truck', 15)} Mark shipped</button>
+      </div>
+    </form>`;
+  openModal(html, { cls: 'modal--md', label: 'Ship order' });
+}
+
+function shipOrder(id, courier, tracking, note) {
   const o = findOrder(id);
   if (!o || o.fulfilment !== 'packed') return;
   o.fulfilment = 'shipped';
-  o.courier = ['SteadFast', 'Pathao', 'RedX', 'Sundarban'][Math.floor(Math.random() * 4)];
-  o.tracking = `SPX-${String(Math.floor(Math.random() * 900000000) + 100000000)}`;
-  o.timeline.push({ status: 'shipped', at: new Date().toISOString(), tracking: o.tracking });
+  o.courier = String(courier || '').trim().slice(0, 60) || 'Courier';
+  o.tracking = String(tracking || '').trim().slice(0, 80) || `SPX-${String(Math.floor(Math.random() * 900000000) + 100000000)}`;
+  o.shipNote = String(note || '').trim().slice(0, 200);
+  o.timeline.push({ status: 'shipped', at: new Date().toISOString(), tracking: o.tracking, courier: o.courier });
+  pushAppNotif({
+    tone: 'amber', icon: 'truck',
+    title: `${o.invoice} shipped`,
+    sub: `${o.courier} · ${o.tracking}`,
+    action: 'open-order', idRef: o.id,
+  });
   saveState();
+  closeModal();
   refreshOrderView(id);
   render();
   toast(`Shipped via ${o.courier} · ${o.tracking}`, 'ok', 'truck');
+}
+
+function openTrackingModal(id) {
+  const o = findOrder(id);
+  if (!o) return;
+  const html = `
+    ${modalHead('Tracking <em>details</em>', `Update delivery details for ${esc(o.invoice)}.`, 'Order tracking')}
+    <form id="trackingForm" data-id="${esc(o.id)}" novalidate>
+      <div class="modal__body">
+        <div class="form-grid">
+          <div class="field"><label for="trackCourier">Courier</label><input class="input" id="trackCourier" type="text" value="${esc(o.courier || '')}" maxlength="60"></div>
+          <div class="field"><label for="trackNumber">Tracking / reference</label><input class="input" id="trackNumber" type="text" value="${esc(o.tracking || '')}" maxlength="80"></div>
+        </div>
+      </div>
+      <div class="modal__foot">
+        <button class="btn btn--ghost" type="button" data-action="close-modal">Cancel</button>
+        <button class="btn btn--dark" type="submit">${ic('check', 15)} Save tracking</button>
+      </div>
+    </form>`;
+  openModal(html, { cls: 'modal--sm', label: 'Tracking details' });
+}
+
+function saveTrackingForm(id) {
+  const o = findOrder(id);
+  if (!o) return;
+  const courier = (document.getElementById('trackCourier')?.value || '').trim().slice(0, 60);
+  const tracking = (document.getElementById('trackNumber')?.value || '').trim().slice(0, 80);
+  o.courier = courier || o.courier || null;
+  o.tracking = tracking || o.tracking || null;
+  saveState(); closeModal(); refreshOrderView(id); render();
+  toast('Tracking details saved', 'ok', 'checkCircle');
 }
 function deliverOrder(id) {
   const o = findOrder(id);
   if (!o || o.fulfilment !== 'shipped') return;
   o.fulfilment = 'delivered';
   o.timeline.push({ status: 'delivered', at: new Date().toISOString() });
+  pushAppNotif({
+    tone: 'lime', icon: 'checkCircle',
+    title: `${o.invoice} delivered`,
+    sub: `${o.customerName} · ${money(o.total)}`,
+    action: 'open-order', idRef: o.id,
+  });
   saveState();
   refreshOrderView(id);
   render();
@@ -5718,7 +5896,8 @@ function openCustomerDrawer(id) {
         <div class="cust-hero__copy"><h3>${esc(c.name)}</h3><p>${c.phone ? `${esc(c.phone)} · ` : ''}${c.type === 'member' ? 'DXN member' : 'Retail buyer'}</p><span class="tier-badge ${tier.cls}" style="margin-top:6px">${tier.label}</span></div>
       </div>
       <div class="cust-action-row">
-        ${c.phone ? `<a class="btn btn--soft btn--sm" href="${esc(waLink(c.phone, waText))}" target="_blank" rel="noopener">${ic('chat', 14)} WhatsApp</a><a class="btn btn--ghost btn--sm" href="tel:${esc(String(c.phone).replace(/[^0-9+]/g, ''))}">${ic('phone', 14)} Call</a>` : `<span class="btn btn--ghost btn--sm" aria-disabled="true">${ic('phone', 14)} No phone saved</span>`}
+        ${c.phone ? `<a class="btn btn--soft btn--sm" href="${esc(waLink(c.phone, waText))}" target="_blank" rel="noopener">${ic('chat', 14)} WhatsApp</a><a class="btn btn--ghost btn--sm" href="${esc(smsLink(c.phone, waText))}">${ic('phone', 14)} SMS</a><a class="btn btn--ghost btn--sm" href="tel:${esc(String(c.phone).replace(/[^0-9+]/g, ''))}">${ic('phone', 14)} Call</a>` : `<span class="btn btn--ghost btn--sm" aria-disabled="true">${ic('phone', 14)} No phone saved</span>`}
+        ${c.email ? `<a class="btn btn--ghost btn--sm" href="${esc(mailLink(c.email, waText))}">${ic('mail', 14)} Email</a>` : ''}
         <span class="pill pill--lime" style="margin-left:auto">${ic('sparkles', 12)} ${fmt(c.points)} points</span>
       </div>
       <div class="cust-stats-box">
@@ -6190,7 +6369,8 @@ function openCustomerForm(id = '', source = '') {
       <div class="modal__body">
         <div class="form-grid">
           <div class="field field--full"><label for="custName">Full name</label><input class="input" id="custName" type="text" value="${esc(c.name)}" maxlength="70" placeholder="e.g. Rahim Uddin" required autocomplete="off"></div>
-          <div class="field"><label for="custPhone">Phone</label><input class="input" id="custPhone" type="tel" inputmode="tel" value="${esc(c.phone)}" maxlength="24" placeholder="01XXXXXXXXX" autocomplete="off"><span class="field__hint">Used for WhatsApp receipts and calls.</span></div>
+          <div class="field"><label for="custPhone">Phone</label><input class="input" id="custPhone" type="tel" inputmode="tel" value="${esc(c.phone)}" maxlength="24" placeholder="01XXXXXXXXX" autocomplete="off"><span class="field__hint">Used for WhatsApp/SMS and calls.</span></div>
+          <div class="field"><label for="custEmail">Email <span class="muted" style="font-weight:500">(optional)</span></label><input class="input" id="custEmail" type="email" value="${esc(c.email || '')}" maxlength="120" placeholder="name@example.com" autocomplete="off"></div>
           <div class="field"><label for="custType">Customer type</label><select class="select" id="custType"><option value="retail" ${c.type !== 'member' ? 'selected' : ''}>Retail buyer</option><option value="member" ${c.type === 'member' ? 'selected' : ''}>DXN member</option></select><span class="field__hint">Members default to member pricing.</span></div>
           <div class="field field--full"><label for="custAddress">Area / address</label><input class="input" id="custAddress" type="text" value="${esc(c.address || '')}" maxlength="120" placeholder="e.g. Mohammadpur, Dhaka" autocomplete="off"></div>
           <div class="field field--full"><label for="custNote">Note <span class="muted" style="font-weight:500">(optional)</span></label><textarea class="textarea" id="custNote" maxlength="200" placeholder="Preferences, favourite products, reminders…">${esc(c.note || '')}</textarea></div>
@@ -6213,19 +6393,21 @@ function saveCustomerForm() {
   const name = val('custName');
   const phoneRaw = val('custPhone');
   const phoneDigits = phoneRaw.replace(/\D/g, '');
+  const email = val('custEmail');
   const type = val('custType') === 'member' ? 'member' : 'retail';
   const address = val('custAddress');
   const note = val('custNote');
   if (name.length < 2) { toast('Enter the customer’s name', 'bad', 'alert'); return; }
   if (phoneRaw && (phoneDigits.length < 6 || phoneDigits.length > 15)) { toast('Enter a valid phone number (6–15 digits) or leave it blank', 'bad', 'alert'); return; }
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { toast('Enter a valid email address or leave it blank', 'bad', 'alert'); return; }
 
   let id = editingId;
   if (editing) {
-    editing.name = name.slice(0, 70); editing.phone = phoneRaw.slice(0, 24); editing.type = type;
-    editing.address = address.slice(0, 120); editing.note = note.slice(0, 200);
+    editing.name = name.slice(0, 70); editing.phone = phoneRaw.slice(0, 24); editing.email = email.slice(0, 120);
+    editing.type = type; editing.address = address.slice(0, 120); editing.note = note.slice(0, 200);
   } else {
     id = uid('c');
-    S.customers.push({ id, name: name.slice(0, 70), phone: phoneRaw.slice(0, 24), type, address: address.slice(0, 120), note: note.slice(0, 200), points: 0, createdAt: new Date().toISOString() });
+    S.customers.push({ id, name: name.slice(0, 70), phone: phoneRaw.slice(0, 24), email: email.slice(0, 120), type, address: address.slice(0, 120), note: note.slice(0, 200), points: 0, createdAt: new Date().toISOString() });
   }
 
   const source = U.customerFormSource;
@@ -6314,7 +6496,8 @@ function handleAction(action, el) {
     case 'open-order': openOrderDrawer(data.id); break;
     case 'order-mark-paid': markOrderPaid(data.id); break;
     case 'order-mark-packed': markOrderPacked(data.id); break;
-    case 'order-ship': shipOrder(data.id); break;
+    case 'order-ship': openShipModal(data.id); break;
+    case 'order-edit-tracking': openTrackingModal(data.id); break;
     case 'order-delivered': deliverOrder(data.id); break;
     case 'order-cancel': {
       const o = findOrder(data.id);
@@ -6341,6 +6524,16 @@ function handleAction(action, el) {
     case 'open-share-sms': { const o = findOrder(data.id); if (o) { const customer = o.customerId ? findCustomer(o.customerId) : null; const phone = customer && customer.phone ? customer.phone : S.settings.whatsapp; openExternal(smsLink(phone, receiptShareText(o))); break; } }
     case 'open-share-email': { const o = findOrder(data.id); if (o) openExternal(mailLink(orderEmail(o), receiptShareText(o))); break; }
     case 'copy-order-text': { const o = findOrder(data.id); if (o) copyText(receiptShareText(o), 'Order text copied'); break; }
+    case 'share-tracking': {
+      const o = findOrder(data.id); if (!o) break;
+      const text = orderTrackingText(o);
+      const customer = o.customerId ? findCustomer(o.customerId) : null;
+      const phone = customer && customer.phone ? customer.phone : S.settings.whatsapp;
+      if (!phone) { copyText(text, 'Tracking message copied'); break; }
+      openExternal(waLink(phone, text)); break;
+    }
+    case 'print-orders': printOrdersList(filteredOrders()); break;
+    case 'print-report': printReportSummary(); break;
     case 'copy-tracking': { const o = findOrder(data.id); if (o && o.tracking) copyText(o.tracking, 'Tracking number copied'); break; }
     case 'export-orders': ordersCSV(filteredOrders(), 'orders'); break;
 
@@ -6430,9 +6623,18 @@ function handleSubmit(e) {
   if (!form || !form.id) return;
   const map = { shopForm: saveSettingsFromForm, productForm: saveProductForm, customerForm: saveCustomerForm, adjustForm: saveAdjustForm, discountForm: saveDiscountForm };
   const fn = map[form.id];
-  if (!fn) return;
-  e.preventDefault();
-  fn();
+  if (fn) { e.preventDefault(); fn(); return; }
+  if (form.id === 'shipForm') {
+    e.preventDefault();
+    const id = form.dataset.id;
+    shipOrder(id, document.getElementById('shipCourier')?.value, document.getElementById('shipTracking')?.value, document.getElementById('shipNote')?.value);
+    return;
+  }
+  if (form.id === 'trackingForm') {
+    e.preventDefault();
+    saveTrackingForm(form.dataset.id);
+    return;
+  }
 }
 
 function handleChange(e) {
