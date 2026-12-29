@@ -2582,6 +2582,20 @@ table.data .cell-title { font-weight: 800; }
 .hero__panel .hero__delta.up { background: var(--ok-soft); color: var(--ok); }
 .hero__panel .hero__delta.down { background: var(--bad-soft); color: var(--bad); }
 
+/* ------------------------------------------------------------- courier APIs */
+.courier-providers { display: grid; gap: 9px; }
+.courier-provider { border: 1px solid var(--line-2); border-radius: 15px; background: var(--surface-2); padding: 10px 12px; }
+.courier-provider summary { display: flex; align-items: center; justify-content: space-between; gap: 10px; cursor: pointer; list-style: none; font-size: 13px; }
+.courier-provider summary::-webkit-details-marker { display: none; }
+.courier-provider summary .pill { margin-left: 6px; font-size: 9.5px; }
+.courier-switch { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--muted); font-weight: 600; cursor: pointer; flex: none; }
+.courier-switch input { width: 16px; height: 16px; accent-color: #17865c; }
+.courier-provider .field label { font-size: 11px; }
+.courier-provider .input { font-size: 12.5px; padding: 9px 10px; }
+#courierResult .callout { display: flex; flex-wrap: wrap; word-break: break-word; }
+#courierResult .mini-order { border-radius: 11px; background: var(--surface); padding: 7px 9px; margin-top: 6px; }
+.check-row small { display: block; font-weight: 500; color: var(--muted); margin-top: 2px; line-height: 1.4; }
+
 </style>
 </head>
 <body>
@@ -2717,7 +2731,7 @@ const IMG = Object.fromEntries(Object.entries(IMG_SKU).map(([sku, file]) => [sku
    Stockpoint v2 — constants, icons, integrations, seed data
    ========================================================================== */
 
-const APP_VERSION = '2.1.0';
+const APP_VERSION = '2.2.0';
 const STORE_KEY = 'stockpoint.v2.state';
 const THEME_KEY = 'stockpoint.v2.theme';
 
@@ -2741,6 +2755,22 @@ const DEFAULT_SETTINGS = {
   pvTarget: 20000,
   pvTargets: [10000, 15000, 20000, 30000],
   pvBudget: 20000,
+  apiBase: INTEGRATION.apiBase,
+  courier: {
+    enabled: false,
+    autoSend: false,
+    autoSync: false,
+    defaultProvider: 'manual',
+    contactName: 'Mohammadpur Stock Point',
+    contactPhone: '01939994578',
+    pickupAddress: 'H # 1, R # 11, B # A, Chandrima Model Town, Dhaka-1207',
+    providers: {
+      steadfast: { name: 'Steadfast', enabled: false, mode: 'api', baseUrl: 'https://portal.packzy.com/api/v1', apiKey: '', secretKey: '', storeId: '' },
+      pathao: { name: 'Pathao', enabled: false, mode: 'api', baseUrl: 'https://api-hermes.pathao.com/api/v1', clientId: '', clientSecret: '', username: '', password: '', storeId: '' },
+      scs: { name: 'SCS', enabled: false, mode: 'api', baseUrl: '', apiKey: '', secretKey: '', merchantId: '' },
+      manual: { name: 'Manual / Other', enabled: true, mode: 'manual', baseUrl: '', apiKey: '', secretKey: '' },
+    },
+  },
 };
 
 const ROUTE_META = {
@@ -3162,6 +3192,17 @@ function hydrateState(raw) {
   const s = { ...base, ...raw };
   s.settings = { ...DEFAULT_SETTINGS, ...(raw.settings || {}) };
   s.settings.pvTargets = Array.isArray(s.settings.pvTargets) && s.settings.pvTargets.length ? s.settings.pvTargets : DEFAULT_SETTINGS.pvTargets.slice();
+  s.settings.courier = {
+    ...DEFAULT_SETTINGS.courier,
+    ...((raw.settings && raw.settings.courier) || {}),
+    providers: {
+      ...DEFAULT_SETTINGS.courier.providers,
+      ...(((raw.settings && raw.settings.courier && raw.settings.courier.providers) || {})),
+    },
+  };
+  for (const k of Object.keys(DEFAULT_SETTINGS.courier.providers)) {
+    s.settings.courier.providers[k] = { ...DEFAULT_SETTINGS.courier.providers[k], ...((s.settings.courier.providers && s.settings.courier.providers[k]) || {}) };
+  }
   s.pv = { target: s.settings.pvTarget, budget: s.settings.pvBudget, basis: 'member', ...(raw.pv || {}) };
   s.cart = { ...base.cart, ...(raw.cart || {}) };
   if (!Array.isArray(s.cart.items)) s.cart.items = [];
@@ -3293,6 +3334,34 @@ function orderEmail(o) {
   if (o.customerId) { const c = findCustomer(o.customerId); if (c && c.email) return String(c.email).trim(); }
   return SHOP_EMAIL;
 }
+
+/* ------------------------------------------------------------------ courier helpers (delegated to Courier module) */
+function courierProvider(key) { return Courier.provider(key); }
+function courierConfigured(key) { return Courier.configured(key); }
+function applyCourierStatus(order, remoteStatus) {
+  const mapped = Courier.mapStatus(remoteStatus);
+  if (!mapped) return { changed: false, mapped: null };
+  if (order.fulfilment === mapped) return { changed: false, mapped };
+  const prev = order.fulfilment;
+  order.fulfilment = mapped;
+  order.timeline = order.timeline || [];
+  order.timeline.push({ status: mapped, at: new Date().toISOString(), note: `Courier status: ${remoteStatus}` });
+  if (mapped === 'cancelled' && prev !== 'cancelled') {
+    const iso = new Date().toISOString();
+    for (const it of order.items || []) {
+      const p = findProduct(it.sku);
+      if (!p) continue;
+      p.stock += it.qty;
+      S.movements.unshift({
+        id: uid('m'), at: iso, sku: p.sku, name: p.name, type: 'return', delta: it.qty,
+        note: `Courier return · ${order.invoice}`, invoice: order.invoice, after: p.stock,
+      });
+    }
+    S.movements = S.movements.slice(0, 320);
+  }
+  return { changed: true, mapped, prev };
+}
+
 function orderTrackingText(o) {
   if (!o) return '';
   const st = S.settings;
@@ -3889,6 +3958,354 @@ async function copyText(text, okMessage = 'Copied to clipboard') {
     toast(okMessage, 'ok', 'copy');
   } catch (err) { toast('Could not copy — please select and copy manually', 'bad', 'alert'); }
 }
+
+
+/* ===== js/courier.js ===== */
+
+/* ==========================================================================
+   Stockpoint — courier API adapters (Steadfast, Pathao, SCS, manual)
+   Offline-first: calls happen only when user triggers them and provider is configured.
+   ========================================================================== */
+
+const Courier = (() => {
+  const MAP = {
+    pending: 'placed', in_review: 'placed', approved: 'packed', hold: 'packed',
+    pickup_pending: 'packed', pickup_requested: 'packed',
+    picked: 'shipped', picked_up: 'shipped', in_transit: 'shipped', shipped: 'shipped',
+    out_for_delivery: 'shipped', on_the_way: 'shipped', on_hold: 'shipped',
+    delivered: 'delivered', partial_delivered: 'delivered', delivered_approval_pending: 'delivered',
+    cancelled: 'cancelled', canceled: 'cancelled', returned: 'cancelled',
+    returned_to_sender: 'cancelled', rts: 'cancelled', lost: 'cancelled', pickup_cancelled: 'cancelled',
+  };
+
+  function cfg() { return S.settings.courier || DEFAULT_SETTINGS.courier; }
+  function provider(key) {
+    const k = String(key || cfg().defaultProvider || 'manual');
+    const p = (cfg().providers && cfg().providers[k]) || { name: k, mode: 'manual' };
+    return { key: k, ...p };
+  }
+  function listProviders() {
+    const c = cfg();
+    return Object.keys(DEFAULT_SETTINGS.courier.providers).map((k) => ({ key: k, ...DEFAULT_SETTINGS.courier.providers[k], ...((c.providers || {})[k] || {}) }));
+  }
+  function configured(key) {
+    const p = provider(key);
+    if (!p.enabled && p.key !== 'manual') return false;
+    if (p.mode === 'manual' || p.key === 'manual') return p.enabled !== false;
+    if (p.key === 'steadfast') return !!(String(p.baseUrl||'').trim() && String(p.apiKey||'').trim() && String(p.secretKey||'').trim());
+    if (p.key === 'pathao') return !!(String(p.baseUrl||'').trim() && (String(p.accessToken||'').trim() || (String(p.clientId||'').trim() && String(p.clientSecret||'').trim() && String(p.username||'').trim() && String(p.password||'').trim())));
+    if (p.key === 'scs') return !!(String(p.baseUrl||'').trim() && (String(p.apiKey||'').trim() || String(p.secretKey||'').trim() || String(p.merchantId||'').trim()));
+    return !!String(p.baseUrl||'').trim();
+  }
+  function enabledProviders() { return listProviders().filter((p) => p.enabled && configured(p.key)); }
+
+  function baseUrl(p) { return String(p.baseUrl || '').replace(/\/+$/, ''); }
+  function join(p, path) { const b = baseUrl(p); return b + (path.startsWith('/') ? path : '/' + path); }
+
+  async function request(p, path, opts = {}) {
+    const url = join(p, path);
+    if (!baseUrl(p)) throw new Error(`${p.name}: base URL is missing.`);
+    const headers = { 'Accept': 'application/json', ...(opts.headers || {}) };
+    const hasBody = opts.body !== undefined;
+    if (hasBody) headers['Content-Type'] = headers['Content-Type'] || 'application/json';
+    if (p.key === 'steadfast') {
+      headers['Api-Key'] = String(p.apiKey || '').trim();
+      headers['Secret-Key'] = String(p.secretKey || '').trim();
+    } else if (p.key === 'pathao') {
+      const token = String(p.accessToken || '').trim();
+      if (token) headers['Authorization'] = `Bearer ${token}`;
+    } else if (p.key === 'scs') {
+      const apiKey = String(p.apiKey || '').trim();
+      const secret = String(p.secretKey || '').trim();
+      if (apiKey) headers['Authorization'] = headers['Authorization'] || `Bearer ${apiKey}`;
+      if (secret) headers['X-Api-Key'] = secret;
+      if (p.merchantId) headers['X-Merchant-Id'] = String(p.merchantId).trim();
+    }
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), 20000) : null;
+    let res;
+    try {
+      res = await fetch(url, {
+        method: opts.method || 'GET',
+        headers,
+        body: hasBody ? (typeof opts.body === 'string' ? opts.body : JSON.stringify(opts.body)) : undefined,
+        signal: ctrl ? ctrl.signal : undefined,
+      });
+    } catch (err) {
+      const msg = err && err.name === 'AbortError' ? 'Request timed out.' : (err && err.message ? err.message : 'Network error');
+      throw new Error(`${p.name}: ${msg}. If this is a browser CORS block, use an allowed proxy/base URL or run from the Android app.`);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+    const text = await res.text();
+    let data = null;
+    try { data = text ? JSON.parse(text) : null; } catch (e) { data = { raw: text }; }
+    if (!res.ok) {
+      const msg = (data && (data.message || data.error || data.msg || (data.errors && JSON.stringify(data.errors)))) || text || `HTTP ${res.status}`;
+      const e = new Error(`${p.name}: ${msg}`);
+      e.status = res.status; e.data = data; throw e;
+    }
+    return data;
+  }
+
+  function orderPayload(order) {
+    const customer = order.customerId ? findCustomer(order.customerId) : null;
+    const name = (customer && customer.name) || order.customerName || 'Walk-in customer';
+    const phone = String((customer && customer.phone) || S.settings.phone || '').trim();
+    const address = String((customer && customer.address) || S.settings.address || 'Dhaka, Bangladesh').trim();
+    const items = (order.items || []).map((it) => `${it.name} x${it.qty}`).join(', ').slice(0, 255);
+    const cod = order.paid ? 0 : Math.round(num(order.total));
+    const note = [order.note || '', order.shipNote || ''].filter(Boolean).join(' | ').slice(0, 500);
+    return { invoice: order.invoice, name, phone, address, cod, note, items, quantity: (order.items||[]).reduce((s,i)=>s+num(i.qty),0) || 1, weight: Math.max(0.5, ((order.items||[]).reduce((s,i)=>s+num(i.qty),0) || 1) * 0.2) };
+  }
+
+  async function pathaoEnsureToken(p) {
+    if (String(p.accessToken || '').trim()) return String(p.accessToken).trim();
+    if (!(p.clientId && p.clientSecret && p.username && p.password)) {
+      throw new Error('Pathao: access token or client credentials + username/password are required.');
+    }
+    const data = await request({ ...p, accessToken: '' }, '/aladdin/api/v1/issue-token', {
+      method: 'POST',
+      body: {
+        client_id: String(p.clientId).trim(),
+        client_secret: String(p.clientSecret).trim(),
+        username: String(p.username).trim(),
+        password: String(p.password),
+        grant_type: 'password',
+      },
+      headers: {},
+    });
+    const token = data?.access_token || data?.data?.access_token;
+    if (!token) throw new Error('Pathao: token issue did not return access_token.');
+    // persist for reuse
+    p.accessToken = token;
+    p.refreshToken = data?.refresh_token || p.refreshToken || '';
+    p.tokenExpiresAt = data?.expires_in ? Date.now() + (Number(data.expires_in) * 1000) : null;
+    const root = S.settings.courier.providers.pathao || (S.settings.courier.providers.pathao = {});
+    root.accessToken = p.accessToken;
+    root.refreshToken = p.refreshToken;
+    root.tokenExpiresAt = p.tokenExpiresAt;
+    saveState();
+    return token;
+  }
+
+  async function createShipment(order, providerKey) {
+    const p = { ...provider(providerKey) };
+    const pl = orderPayload(order);
+    if (p.key === 'manual' || p.mode === 'manual') {
+      const tracking = String(order.tracking || '').trim() || `MAN-${order.invoice}`;
+      return { ok: true, provider: p.key, providerName: p.name || 'Manual', tracking, consignmentId: null, status: 'shipped', raw: { manual: true } };
+    }
+    if (!configured(p.key)) throw new Error(`${p.name}: provider is not configured. Add required credentials in Settings → Courier APIs.`);
+
+    if (p.key === 'steadfast') {
+      const body = {
+        invoice: pl.invoice,
+        recipient_name: pl.name,
+        recipient_phone: pl.phone,
+        recipient_address: pl.address,
+        cod_amount: pl.cod,
+        note: pl.note || pl.items,
+        item_description: pl.items,
+      };
+      const data = await request(p, p.createPath || '/create_order', { method: 'POST', body });
+      const c = data?.consignment || data?.data || data || {};
+      const tracking = c.tracking_code || c.consignment_id || data?.tracking_code || '';
+      const status = String(c.status || data?.status || 'in_review').toLowerCase();
+      return { ok: true, provider: p.key, providerName: p.name, tracking: String(tracking || ''), consignmentId: c.consignment_id || null, status, raw: data };
+    }
+
+    if (p.key === 'pathao') {
+      await pathaoEnsureToken(p);
+      const body = {
+        store_id: p.storeId ? Number(p.storeId) : undefined,
+        merchant_order_id: pl.invoice,
+        recipient_name: pl.name,
+        recipient_phone: pl.phone,
+        recipient_address: pl.address,
+        recipient_city: p.cityId ? Number(p.cityId) : undefined,
+        recipient_zone: p.zoneId ? Number(p.zoneId) : undefined,
+        delivery_type: Number(p.deliveryType || 48),
+        item_type: Number(p.itemType || 2),
+        item_quantity: pl.quantity,
+        item_weight: pl.weight,
+        item_description: pl.items,
+        amount_to_collect: pl.cod,
+        special_instruction: pl.note || undefined,
+      };
+      const data = await request(p, p.createPath || '/aladdin/api/v1/orders', { method: 'POST', body });
+      const d = data?.data || data || {};
+      const tracking = d.consignment_id || d.order_id || d.tracking_code || d.merchant_order_id || '';
+      const status = String(d.order_status || d.status || 'pending').toLowerCase().replace(/\s+/g, '_');
+      return { ok: true, provider: p.key, providerName: p.name, tracking: String(tracking || ''), consignmentId: d.consignment_id || d.order_id || null, status, raw: data };
+    }
+
+    if (p.key === 'scs') {
+      const body = {
+        invoice: pl.invoice,
+        consignee_name: pl.name,
+        consignee_phone: pl.phone,
+        consignee_address: pl.address,
+        cod_amount: pl.cod,
+        note: pl.note,
+        item_description: pl.items,
+        quantity: pl.quantity,
+        merchant_id: p.merchantId || undefined,
+        store_id: p.storeId || undefined,
+      };
+      const data = await request(p, p.createPath || '/create-order', { method: 'POST', body });
+      const d = data?.data || data?.consignment || data || {};
+      const tracking = d.tracking_code || d.consignment_id || d.tracking || d.cn || d.order_id || '';
+      const status = String(d.status || d.delivery_status || 'pending').toLowerCase().replace(/\s+/g, '_');
+      return { ok: true, provider: p.key, providerName: p.name, tracking: String(tracking || ''), consignmentId: d.consignment_id || d.id || null, status, raw: data };
+    }
+
+    throw new Error(`${p.name}: unsupported provider.`);
+  }
+
+  async function checkStatus(order) {
+    const p = { ...provider(order.courierProvider || order.courierKey || order.courier) };
+    if (!order.tracking && !order.consignmentId) throw new Error('No tracking/consignment ID saved for this order.');
+    if (p.key === 'manual' || p.mode === 'manual' || !configured(p.key)) {
+      return { ok: true, provider: p.key, providerName: p.name || (order.courier || 'Manual'), tracking: order.tracking || null, status: order.courierStatus || '', mapped: null, raw: { manual: true } };
+    }
+
+    if (p.key === 'steadfast') {
+      const q = order.consignmentId
+        ? `/status_by_cid/${encodeURIComponent(order.consignmentId)}`
+        : `/status_by_invoice/${encodeURIComponent(order.invoice)}`;
+      const data = await request(p, p.statusPath ? p.statusPath.replace('{invoice}', encodeURIComponent(order.invoice)).replace('{tracking}', encodeURIComponent(order.tracking||'')).replace('{cid}', encodeURIComponent(order.consignmentId||'')) : q, { method: 'GET' });
+      const status = String(data?.delivery_status || data?.status || data?.data?.delivery_status || '').toLowerCase();
+      return { ok: true, provider: p.key, providerName: p.name, tracking: order.tracking || null, status, mapped: MAP[status] || null, raw: data };
+    }
+
+    if (p.key === 'pathao') {
+      await pathaoEnsureToken(p);
+      const id = encodeURIComponent(order.consignmentId || order.tracking);
+      const data = await request(p, (p.statusPath || '/aladdin/api/v1/orders/{id}').replace('{id}', id).replace('{tracking}', encodeURIComponent(order.tracking||'')).replace('{invoice}', encodeURIComponent(order.invoice)), { method: 'GET' });
+      const d = data?.data || data || {};
+      const status = String(d.order_status || d.status || d.delivery_status || '').toLowerCase().replace(/\s+/g, '_');
+      return { ok: true, provider: p.key, providerName: p.name, tracking: order.tracking || null, status, mapped: MAP[status] || null, raw: data };
+    }
+
+    if (p.key === 'scs') {
+      const path = (p.statusPath || '/status/{tracking}')
+        .replace('{tracking}', encodeURIComponent(order.tracking || ''))
+        .replace('{invoice}', encodeURIComponent(order.invoice || ''))
+        .replace('{cid}', encodeURIComponent(order.consignmentId || ''));
+      const data = await request(p, path, { method: 'GET' });
+      const d = data?.data || data || {};
+      const status = String(d.status || d.delivery_status || d.order_status || '').toLowerCase().replace(/\s+/g, '_');
+      return { ok: true, provider: p.key, providerName: p.name, tracking: order.tracking || null, status, mapped: MAP[status] || null, raw: data };
+    }
+
+    return { ok: true, provider: p.key, providerName: p.name, tracking: order.tracking, status: '', mapped: null, raw: null };
+  }
+
+  async function cancelShipment(order) {
+    const p = { ...provider(order.courierProvider || order.courierKey || order.courier) };
+    if (!order.consignmentId && !order.tracking) throw new Error('No consignment to cancel.');
+    if (p.key === 'steadfast') {
+      const id = order.consignmentId || order.tracking;
+      const data = await request(p, p.cancelPath || '/cancel_order', { method: 'POST', body: { consignment_id: isNaN(Number(id)) ? id : Number(id) } });
+      return { ok: true, provider: p.key, providerName: p.name, raw: data };
+    }
+    if (p.key === 'pathao') {
+      await pathaoEnsureToken(p);
+      const id = encodeURIComponent(order.consignmentId || order.tracking);
+      const data = await request(p, (p.cancelPath || '/aladdin/api/v1/orders/{id}/cancel').replace('{id}', id), { method: 'POST' });
+      return { ok: true, provider: p.key, providerName: p.name, raw: data };
+    }
+    if (p.key === 'scs') {
+      const id = encodeURIComponent(order.consignmentId || order.tracking);
+      const data = await request(p, (p.cancelPath || '/cancel/{tracking}').replace('{tracking}', id).replace('{cid}', id), { method: 'POST' });
+      return { ok: true, provider: p.key, providerName: p.name, raw: data };
+    }
+    throw new Error(`${p.name}: cancellation not supported.`);
+  }
+
+  async function getBalance(providerKey) {
+    const p = { ...provider(providerKey) };
+    if (p.key === 'steadfast') {
+      const data = await request(p, p.balancePath || '/get_balance', { method: 'GET' });
+      return { ok: true, provider: p.key, providerName: p.name, balance: data?.current_balance ?? data?.balance ?? data?.data?.current_balance ?? null, raw: data };
+    }
+    if (p.key === 'pathao') {
+      // Pathao balance endpoint may vary; allow configured path.
+      const data = await request(p, p.balancePath || '/aladdin/api/v1/merchant/balance', { method: 'GET' });
+      const d = data?.data || data;
+      return { ok: true, provider: p.key, providerName: p.name, balance: d?.balance ?? d?.current_balance ?? null, raw: data };
+    }
+    if (p.key === 'scs') {
+      const data = await request(p, p.balancePath || '/balance', { method: 'GET' });
+      const d = data?.data || data;
+      return { ok: true, provider: p.key, providerName: p.name, balance: d?.balance ?? d?.current_balance ?? null, raw: data };
+    }
+    throw new Error(`${p.name}: balance check is not available for this provider.`);
+  }
+
+  async function listStores(providerKey) {
+    const p = { ...provider(providerKey) };
+    if (p.key === 'pathao') {
+      await pathaoEnsureToken(p);
+      const data = await request(p, p.storesPath || '/aladdin/api/v1/stores', { method: 'GET' });
+      return { ok: true, provider: p.key, items: data?.data?.data || data?.data || data || [], raw: data };
+    }
+    if (p.key === 'steadfast') {
+      // Steadfast doesn't have public stores list in same way; return config hint.
+      return { ok: true, provider: p.key, items: [], raw: { message: 'Steadfast uses API key/secret; no store list endpoint required.' } };
+    }
+    if (p.key === 'scs') {
+      const data = await request(p, p.storesPath || '/stores', { method: 'GET' });
+      return { ok: true, provider: p.key, items: data?.data || data || [], raw: data };
+    }
+    throw new Error(`${p.name}: store listing not supported.`);
+  }
+
+  async function listCities(providerKey) {
+    const p = { ...provider(providerKey) };
+    if (p.key === 'pathao') {
+      await pathaoEnsureToken(p);
+      const data = await request(p, p.citiesPath || '/aladdin/api/v1/countries/1/city-list', { method: 'GET' });
+      return { ok: true, provider: p.key, items: data?.data?.data || data?.data || data || [], raw: data };
+    }
+    if (p.key === 'scs') {
+      const data = await request(p, p.citiesPath || '/cities', { method: 'GET' });
+      return { ok: true, provider: p.key, items: data?.data || data || [], raw: data };
+    }
+    throw new Error(`${p.name}: city listing not supported.`);
+  }
+
+  async function listZones(providerKey, cityId) {
+    const p = { ...provider(providerKey) };
+    if (p.key === 'pathao') {
+      await pathaoEnsureToken(p);
+      const id = encodeURIComponent(cityId || p.cityId || '');
+      if (!id) throw new Error('Pathao: city id is required for zones.');
+      const data = await request(p, (p.zonesPath || '/aladdin/api/v1/cities/{cityId}/zone-list').replace('{cityId}', id), { method: 'GET' });
+      return { ok: true, provider: p.key, items: data?.data?.data || data?.data || data || [], raw: data };
+    }
+    if (p.key === 'scs') {
+      const id = encodeURIComponent(cityId || p.cityId || '');
+      const data = await request(p, (p.zonesPath || '/zones/{cityId}').replace('{cityId}', id), { method: 'GET' });
+      return { ok: true, provider: p.key, items: data?.data || data || [], raw: data };
+    }
+    throw new Error(`${p.name}: zone listing not supported.`);
+  }
+
+  async function trackOrderPublic(tracking, providerKey) {
+    // Public-ish helper: use status endpoint by tracking when possible.
+    const fake = { tracking, invoice: tracking, consignmentId: tracking, courierProvider: providerKey, courier: providerKey };
+    return checkStatus(fake);
+  }
+
+  function mapStatus(remoteStatus) { return MAP[String(remoteStatus || '').toLowerCase().replace(/\s+/g,'_')] || null; }
+
+  return {
+    MAP, cfg, provider, listProviders, enabledProviders, configured,
+    createShipment, checkStatus, cancelShipment, getBalance, listStores, listCities, listZones, trackOrderPublic, mapStatus, orderPayload,
+  };
+})();
 
 
 /* ===== js/ui.js ===== */
@@ -4823,7 +5240,7 @@ function viewOrders() {
   const orderAvg = activeOrdersList.length ? orderRevenue / activeOrdersList.length : 0;
   const cancelledCount = S.orders.filter((o) => o.fulfilment === 'cancelled').length;
   return `<div class="rise">
-    ${pageHead('Fulfilment', 'Every order, <em>in order</em>', 'Payments, packing, courier tracking and receipts — all in one calm queue.', `<button class="btn btn--ghost" type="button" data-action="print-orders">${ic('printer', 16)} Print list</button><button class="btn btn--ghost" type="button" data-action="export-orders">${ic('download', 16)} Export CSV</button><button class="btn btn--dark" type="button" data-go="pos">${ic('plus', 16)} New sale</button>`)}
+    ${pageHead('Fulfilment', 'Every order, <em>in order</em>', 'Payments, packing, courier tracking and receipts — all in one calm queue.', `<button class="btn btn--ghost" type="button" data-action="courier-sync-all">${ic('refresh', 16)} Sync tracking</button><button class="btn btn--ghost" type="button" data-action="print-orders">${ic('printer', 16)} Print list</button><button class="btn btn--ghost" type="button" data-action="export-orders">${ic('download', 16)} Export CSV</button><button class="btn btn--dark" type="button" data-go="pos">${ic('plus', 16)} New sale</button>`)}
     <div class="mini-strip">
       <span class="mini-stat">${ic('receipt', 14)} <b>${S.orders.length}</b> orders all-time</span>
       <span class="mini-stat">${ic('truck', 14)} <b>${pendingShip}</b> to dispatch</span>
@@ -5234,6 +5651,84 @@ function maskKey(value) {
   if (s.length <= 6) return '••••••••';
   return `${s.slice(0, 3)}${'•'.repeat(Math.min(18, s.length - 6))}${s.slice(-3)}`;
 }
+function courierSettingsCard() {
+  const c = Courier.cfg();
+  const providers = Courier.listProviders();
+  const ready = Courier.enabledProviders();
+  const row = (p) => {
+    const id = p.key;
+    const fields = [];
+    const field = (name, label, placeholder, type = 'text') => `<div class="field"><label for="courier${cap(id)}${cap(name)}">${esc(label)}</label><input class="input" id="courier${cap(id)}${cap(name)}" data-courier-provider="${esc(id)}" data-courier-field="${esc(name)}" type="${type}" value="${esc(p[name] || '')}" placeholder="${esc(placeholder)}" autocomplete="off"${type === 'password' ? ' data-secret="1"' : ''}></div>`;
+    if (id === 'manual') {
+      return `<div class="integration-note" style="margin-top:10px">${ic('info', 15)}<span>Manual shipping stays available offline. Enter a courier name and tracking number when you ship an order.</span></div>`;
+    }
+    if (id === 'steadfast') {
+      fields.push(field('baseUrl', 'API base URL', 'https://portal.packzy.com/api/v1'));
+      fields.push(field('apiKey', 'Api-Key', 'Steadfast API key', 'password'));
+      fields.push(field('secretKey', 'Secret-Key', 'Steadfast secret key', 'password'));
+      fields.push(field('createPath', 'Create path (optional)', '/create_order'));
+      fields.push(field('statusPath', 'Status path (optional)', '/status_by_invoice/{invoice}'));
+      fields.push(field('balancePath', 'Balance path (optional)', '/get_balance'));
+    } else if (id === 'pathao') {
+      fields.push(field('baseUrl', 'API base URL', 'https://api-hermes.pathao.com'));
+      fields.push(field('clientId', 'Client ID', 'Pathao client_id'));
+      fields.push(field('clientSecret', 'Client secret', 'Pathao client_secret', 'password'));
+      fields.push(field('username', 'Merchant username', 'API username'));
+      fields.push(field('password', 'Merchant password', 'API password', 'password'));
+      fields.push(field('accessToken', 'Access token (optional)', 'Cached bearer token', 'password'));
+      fields.push(field('storeId', 'Store ID', 'From /stores'));
+      fields.push(field('cityId', 'City ID', 'From city list'));
+      fields.push(field('zoneId', 'Zone ID', 'From zone list'));
+    } else if (id === 'scs') {
+      fields.push(field('baseUrl', 'API base URL', 'Your SCS API gateway URL'));
+      fields.push(field('apiKey', 'API key / token', 'Bearer token', 'password'));
+      fields.push(field('secretKey', 'Secret key (optional)', 'X-Api-Key header', 'password'));
+      fields.push(field('merchantId', 'Merchant ID', 'SCS merchant ID'));
+      fields.push(field('storeId', 'Store ID (optional)', 'Pickup store'));
+      fields.push(field('createPath', 'Create path (optional)', '/create-order'));
+      fields.push(field('statusPath', 'Status path (optional)', '/status/{tracking}'));
+    }
+    const extras = id === 'pathao' ? `<div class="row" style="gap:6px;flex-wrap:wrap;margin-top:8px"><button class="btn btn--ghost btn--sm" type="button" data-action="courier-fetch-stores" data-provider="pathao">${ic('box', 13)} Load stores</button><button class="btn btn--ghost btn--sm" type="button" data-action="courier-fetch-cities" data-provider="pathao">${ic('pin', 13)} Load cities</button><button class="btn btn--ghost btn--sm" type="button" data-action="courier-fetch-zones" data-provider="pathao">${ic('pin', 13)} Load zones</button></div>` : '';
+    return `<details class="courier-provider"${Courier.configured(id) ? ' open' : ''}>
+      <summary><span><b>${esc(p.name)}</b> <span class="pill ${Courier.configured(id) ? 'pill--lime' : 'pill--outline'}">${Courier.configured(id) ? 'Ready' : 'Not configured'}</span></span><label class="courier-switch" onclick="event.stopPropagation()"><input type="checkbox" data-courier-toggle="${esc(id)}"${p.enabled ? ' checked' : ''}><span>Enable</span></label></summary>
+      <div class="form-grid" style="margin-top:12px">${fields.join('')}</div>
+      <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:8px">
+        <button class="btn btn--ghost btn--sm" type="button" data-action="courier-test" data-provider="${esc(id)}">${ic('link', 13)} Test connection</button>
+        <button class="btn btn--ghost btn--sm" type="button" data-action="courier-balance" data-provider="${esc(id)}">${ic('wallet', 13)} Check balance</button>
+      </div>
+      ${extras}
+    </details>`;
+  };
+  return `<section class="card set-card" id="courierSettings">
+    <div class="set-card__head"><div><h3 class="card-title">Courier APIs</h3><p class="card-sub">Steadfast, Pathao &amp; SCS consignments and automatic status updates.</p></div><span class="set-card__icon">${ic('truck', 18)}</span></div>
+    <div class="integration-status">
+      <span class="pill ${c.enabled && ready.length ? 'pill--ok' : 'pill--outline'}"><i class="pill__dot"></i>${c.enabled ? `${ready.length} service${ready.length === 1 ? '' : 's'} ready` : 'Dispatch off'}</span>
+      <button class="btn btn--ghost btn--sm" type="button" data-action="courier-sync-all">${ic('refresh', 14)} Sync tracking</button>
+    </div>
+    <form id="courierForm" novalidate>
+      <div class="form-grid" style="margin-bottom:12px">
+        <div class="field field--full"><label class="check-row"><input type="checkbox" id="courierEnabled"${c.enabled ? ' checked' : ''}><span><b>Enable courier API dispatch</b><small>Send packed/paid orders automatically and sync delivery statuses.</small></span></label></div>
+        <div class="field"><label for="courierDefault">Default service</label><select class="input" id="courierDefault">${providers.filter((p) => p.key !== 'manual').concat(providers.filter((p) => p.key === 'manual')).map((p) => `<option value="${esc(p.key)}"${c.defaultProvider === p.key ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</select></div>
+        <div class="field"><label for="courierContactName">Pickup contact name</label><input class="input" id="courierContactName" value="${esc(c.contactName || '')}" maxlength="80"></div>
+        <div class="field"><label for="courierContactPhone">Pickup phone</label><input class="input" id="courierContactPhone" value="${esc(c.contactPhone || '')}" maxlength="24"></div>
+        <div class="field field--full"><label for="courierPickupAddress">Pickup address</label><input class="input" id="courierPickupAddress" value="${esc(c.pickupAddress || '')}" maxlength="160"></div>
+        <div class="field field--full">
+          <label class="check-row"><input type="checkbox" id="courierAutoSend"${c.autoSend ? ' checked' : ''}><span><b>Auto-send paid orders</b><small>Dispatch automatically right after checkout when the default service is configured.</small></span></label>
+        </div>
+        <div class="field field--full">
+          <label class="check-row"><input type="checkbox" id="courierAutoSync"${c.autoSync ? ' checked' : ''}><span><b>Auto-sync delivery status</b><small>Poll courier status every 2 minutes while the app is open and update order stages.</small></span></label>
+        </div>
+      </div>
+      <div class="courier-providers">${providers.map(row).join('')}</div>
+      <div class="set-actions"><button class="btn btn--ghost" type="button" data-action="courier-reset-config">${ic('refresh', 15)} Clear keys</button><button class="btn btn--dark" type="submit">${ic('check', 15)} Save courier setup</button></div>
+    </form>
+    <div class="integration-note">${ic('shield', 16)}<span>Keys are stored only in this device’s local storage and sent directly from your browser/app to the courier’s API. Courier APIs must allow browser CORS; if they do not, use a proxy URL you control or the Android app.</span></div>
+    <div id="courierResult"></div>
+  </section>`;
+}
+
+function cap(s) { return String(s || '').charAt(0).toUpperCase() + String(s || '').slice(1); }
+
 function viewSettings() {
   const st = S.settings;
   const themePref = themePreference();
@@ -5282,6 +5777,7 @@ function viewSettings() {
       </div>
 
       <div class="set-stack">
+        ${courierSettingsCard()}
         <section class="card set-card">
           <div class="set-card__head"><div><h3 class="card-title">Appearance</h3><p class="card-sub">Currently showing the ${resolved.toLowerCase()} theme.</p></div><span class="set-card__icon">${ic('sun', 18)}</span></div>
           <div class="theme-picks">
@@ -5573,7 +6069,7 @@ function checkout() {
     customerId: customer ? customer.id : null, customerName: customer ? customer.name : 'Walk-in customer',
     items, pricing: c.mode === 'member' ? 'member' : 'retail',
     subtotal: t.subtotal, discount: t.discount, total: t.total, pv: t.pv,
-    method, paid, fulfilment: 'placed', tracking: null, courier: null,
+    method, paid, fulfilment: 'placed', tracking: null, courier: null, courierProvider: null, courierStatus: '', consignmentId: null,
     note: String(c.note || '').trim().slice(0, 200),
     timeline: [{ status: 'placed', at: iso }],
     tendered: method === 'cash' ? tendered : null,
@@ -5593,6 +6089,9 @@ function checkout() {
   S.orders.push(order);
   S.cart = blankCart(c.mode);
   saveState();
+  if (Courier.cfg().enabled && Courier.cfg().autoSend && order.paid && Courier.configured(Courier.cfg().defaultProvider)) {
+    courierDispatch(order.id, Courier.cfg().defaultProvider, { silent: true });
+  }
   closeSheet();
   render();
   openReceiptModal(order, true);
@@ -5628,7 +6127,10 @@ function openOrderDrawer(id) {
     if (!o.paid) primary += `<button class="btn btn--accent" type="button" data-action="order-mark-paid" data-id="${esc(o.id)}">${ic('wallet', 15)} Mark paid</button>`;
     if (o.fulfilment === 'placed') primary += `<button class="btn btn--dark" type="button" data-action="order-mark-packed" data-id="${esc(o.id)}">${ic('box', 15)} Mark packed</button>`;
     else if (o.fulfilment === 'packed') primary += `<button class="btn btn--dark" type="button" data-action="order-ship" data-id="${esc(o.id)}">${ic('truck', 15)} Ship order</button>`;
-    else if (o.fulfilment === 'shipped') primary += `<button class="btn btn--dark" type="button" data-action="order-delivered" data-id="${esc(o.id)}">${ic('checkCircle', 15)} Mark delivered</button>`;
+    else if (o.fulfilment === 'shipped') {
+      primary += `<button class="btn btn--ghost" type="button" data-action="order-sync-status" data-id="${esc(o.id)}">${ic('refresh', 15)} Sync status</button>`;
+      primary += `<button class="btn btn--dark" type="button" data-action="order-delivered" data-id="${esc(o.id)}">${ic('checkCircle', 15)} Mark delivered</button>`;
+    }
   }
 
   const html = `
@@ -5651,7 +6153,9 @@ function openOrderDrawer(id) {
           <button class="btn btn--soft btn--sm" type="button" data-action="order-edit-tracking" data-id="${esc(o.id)}">${ic('edit', 13)} Edit</button>
           ${o.tracking ? `<button class="btn btn--soft btn--sm" type="button" data-action="copy-tracking" data-id="${esc(o.id)}">${ic('copy', 13)} Copy</button>` : ''}
           <button class="btn btn--soft btn--sm" type="button" data-action="share-tracking" data-id="${esc(o.id)}">${ic('chat', 13)} Send update</button>
+          ${o.tracking ? `<button class="btn btn--soft btn--sm" type="button" data-action="order-sync-status" data-id="${esc(o.id)}">${ic('refresh', 13)} Sync</button>` : ''}
         </div>
+        ${o.courierStatus ? `<div class="cell-sub" style="margin-top:6px">Courier status: <b>${esc(o.courierStatus.replace(/_/g, ' '))}</b>${o.courierSyncedAt ? ` · ${esc(timeAgo(o.courierSyncedAt))}` : ''}</div>` : ''}
         ${o.shipNote ? `<div class="cell-sub" style="margin-top:8px;white-space:normal">${esc(o.shipNote)}</div>` : ''}
       </div>
       <div class="drawer-label">Items <span>${o.items.reduce((s, it) => s + it.qty, 0)} pcs · ${pvText(o.pv)}</span></div>
@@ -5724,32 +6228,67 @@ function markOrderPacked(id) {
   render();
   toast(`${o.invoice} marked packed`, 'ok', 'box');
 }
+function courierSelectOptions(selected) {
+  return Courier.listProviders().map((p) => {
+    const ready = Courier.configured(p.key);
+    const label = `${p.name || p.key}${ready ? '' : ' (setup needed)'}`;
+    return `<option value="${esc(p.key)}"${selected === p.key ? ' selected' : ''}>${esc(label)}</option>`;
+  }).join('');
+}
+
 function openShipModal(id) {
   const o = findOrder(id);
   if (!o || o.fulfilment !== 'packed') { toast('Only packed orders can be shipped', 'warn'); return; }
+  const c = Courier.cfg();
+  const apiProviders = Courier.enabledProviders().filter((p) => p.key !== 'manual');
+  const def = o.courierProvider && Courier.provider(o.courierProvider).enabled ? o.courierProvider : c.defaultProvider;
   const html = `
-    ${modalHead('Ship <em>order</em>', `Add courier and tracking for ${esc(o.invoice)}.`, 'Fulfilment')}
+    ${modalHead('Ship <em>order</em>', `Dispatch ${esc(o.invoice)} through a courier API or add tracking manually.`, 'Fulfilment')}
     <form id="shipForm" data-id="${esc(o.id)}" novalidate>
       <div class="modal__body">
         <div class="form-grid">
-          <div class="field"><label for="shipCourier">Courier / delivery</label><input class="input" id="shipCourier" type="text" value="${esc(o.courier || '')}" maxlength="60" placeholder="e.g. Steadfast, Pathao, self-delivery"></div>
-          <div class="field"><label for="shipTracking">Tracking / reference</label><input class="input" id="shipTracking" type="text" value="${esc(o.tracking || '')}" maxlength="80" placeholder="Tracking number or note"></div>
-          <div class="field field--full"><label for="shipNote">Customer note <span class="muted" style="font-weight:500">(optional)</span></label><textarea class="textarea" id="shipNote" maxlength="200" placeholder="Delivery instruction or message to include..."></textarea></div>
+          <div class="field field--full"><label for="shipProvider">Courier service</label><select class="input" id="shipProvider">${courierSelectOptions(def)}</select><span class="field__hint">${apiProviders.length ? `API ready: ${apiProviders.map((p) => esc(p.name)).join(', ')}.` : 'No courier API configured yet — manual shipping works offline. Configure keys in Settings → Courier APIs.'}</span></div>
+          <div class="field"><label for="shipCourier">Courier label</label><input class="input" id="shipCourier" type="text" value="${esc(o.courier || '')}" maxlength="60" placeholder="e.g. Steadfast, Pathao, self-delivery"></div>
+          <div class="field"><label for="shipTracking">Tracking / reference <span class="muted" style="font-weight:500">(manual only)</span></label><input class="input" id="shipTracking" type="text" value="${esc(o.tracking || '')}" maxlength="80" placeholder="Auto-filled by the API when available"></div>
+          <div class="field field--full"><label for="shipNote">Delivery note <span class="muted" style="font-weight:500">(optional)</span></label><textarea class="textarea" id="shipNote" maxlength="200" placeholder="Delivery instruction or message to include..."></textarea></div>
         </div>
+        <div id="shipResult" class="integration-note" style="display:none"></div>
       </div>
       <div class="modal__foot">
         <button class="btn btn--ghost" type="button" data-action="close-modal">Cancel</button>
-        <button class="btn btn--dark" type="submit">${ic('truck', 15)} Mark shipped</button>
+        <button class="btn btn--dark" id="shipSubmit" type="submit">${ic('truck', 15)} ${apiProviders.length ? 'Send to courier' : 'Mark shipped'}</button>
       </div>
     </form>`;
   openModal(html, { cls: 'modal--md', label: 'Ship order' });
 }
 
-function shipOrder(id, courier, tracking, note) {
+function setShippingBusy(busy, label) {
+  const btn = document.getElementById('shipSubmit');
+  if (btn) { btn.disabled = !!busy; btn.innerHTML = busy ? `${ic('refresh', 15)} ${esc(label || 'Sending to courier…')}` : `${ic('truck', 15)} Send to courier`; }
+  const sel = document.getElementById('shipProvider');
+  if (sel) sel.disabled = !!busy;
+}
+
+function shipOrder(id, providerKey, courier, tracking, note) {
   const o = findOrder(id);
   if (!o || o.fulfilment !== 'packed') return;
+  const p = Courier.provider(providerKey);
+  if (p.key !== 'manual' && !Courier.configured(p.key)) {
+    const resultBox = document.getElementById('shipResult');
+    if (resultBox) { resultBox.style.display = 'flex'; resultBox.innerHTML = `${ic('alert', 15)}<span>${esc(p.name)} is not configured. Add its credentials in Settings → Courier APIs, or choose Manual / Other.</span>`; }
+    toast(`${p.name} needs API setup first`, 'warn', 'alert');
+    return;
+  }
+  if (p.key !== 'manual') {
+    setShippingBusy(true, `Sending to ${p.name}…`);
+    courierDispatch(id, p.key, { note, tracking })
+      .then(() => { closeModal(); })
+      .catch(() => { setShippingBusy(false); });
+    return;
+  }
   o.fulfilment = 'shipped';
   o.courier = String(courier || '').trim().slice(0, 60) || 'Courier';
+  o.courierProvider = 'manual';
   o.tracking = String(tracking || '').trim().slice(0, 80) || `SPX-${String(Math.floor(Math.random() * 900000000) + 100000000)}`;
   o.shipNote = String(note || '').trim().slice(0, 200);
   o.timeline.push({ status: 'shipped', at: new Date().toISOString(), tracking: o.tracking, courier: o.courier });
@@ -5766,6 +6305,126 @@ function shipOrder(id, courier, tracking, note) {
   toast(`Shipped via ${o.courier} · ${o.tracking}`, 'ok', 'truck');
 }
 
+async function courierDispatch(id, providerKey, opts = {}) {
+  const o = findOrder(id);
+  if (!o) return null;
+  const p = Courier.provider(providerKey);
+  try {
+    const res = await Courier.createShipment(o, p.key);
+    const now = new Date().toISOString();
+    o.fulfilment = 'shipped';
+    o.courier = res.providerName || p.name || p.key;
+    o.courierProvider = p.key;
+    o.courierStatus = String(res.status || '').slice(0, 60);
+    o.courierSyncedAt = now;
+    o.consignmentId = res.consignmentId != null ? String(res.consignmentId) : o.consignmentId || null;
+    if (res.tracking) o.tracking = String(res.tracking).slice(0, 80);
+    else if (!o.tracking) o.tracking = `API-${o.invoice}`;
+    if (opts.note) o.shipNote = String(opts.note).trim().slice(0, 200);
+    o.timeline = o.timeline || [];
+    o.timeline.push({ status: 'shipped', at: now, tracking: o.tracking, courier: o.courier, note: `Courier API: ${p.name}` });
+    saveState();
+    pushAppNotif({
+      tone: 'amber', icon: 'truck',
+      title: `${o.invoice} sent to ${p.name}`,
+      sub: o.tracking ? `Tracking ${o.tracking}` : 'Consignment created',
+      action: 'open-order', idRef: o.id,
+    });
+    if (!opts.silent) { refreshOrderView(id); render(); }
+    toast(`${o.invoice} sent to ${p.name} · ${o.tracking}`, 'ok', 'truck');
+    return res;
+  } catch (err) {
+    const msg = err && err.message ? err.message : 'Courier request failed';
+    o.timeline = o.timeline || [];
+    o.timeline.push({ status: 'courier_error', at: new Date().toISOString(), note: msg.slice(0, 200) });
+    saveState();
+    if (!opts.silent) { refreshOrderView(id); render(); }
+    toast(msg.slice(0, 180), 'bad', 'alert');
+    throw err;
+  }
+}
+
+async function courierSyncOrder(id, opts = {}) {
+  const o = findOrder(id);
+  if (!o) return null;
+  try {
+    const res = await Courier.checkStatus(o);
+    const now = new Date().toISOString();
+    o.courierStatus = String(res.status || o.courierStatus || '').slice(0, 60);
+    o.courierSyncedAt = now;
+    if (res.providerName && !o.courier) o.courier = res.providerName;
+    let changed = false;
+    let mapped = null;
+    if (res.mapped || (res.status && Courier.mapStatus(res.status))) {
+      const applied = applyCourierStatus(o, res.status);
+      changed = applied.changed; mapped = applied.mapped;
+    }
+    saveState();
+    if (changed) {
+      pushAppNotif({
+        tone: mapped === 'delivered' ? 'lime' : mapped === 'cancelled' ? 'clay' : 'amber',
+        icon: mapped === 'delivered' ? 'checkCircle' : mapped === 'cancelled' ? 'xCircle' : 'truck',
+        title: `${o.invoice}: ${String(mapped).replace(/_/g, ' ')}`,
+        sub: `${o.courier || 'Courier'} · ${String(res.status || '').replace(/_/g, ' ')}`,
+        action: 'open-order', idRef: o.id,
+      });
+    }
+    if (!opts.silent) {
+      refreshOrderView(id);
+      render();
+      toast(changed ? `${o.invoice} updated to ${String(mapped).replace(/_/g, ' ')}` : `${o.invoice} status: ${res.status || 'unchanged'}`, 'ok', 'refresh');
+    }
+    return { ...res, changed, mapped };
+  } catch (err) {
+    const msg = err && err.message ? err.message : 'Status sync failed';
+    if (!opts.silent) toast(msg.slice(0, 180), 'bad', 'alert');
+    throw err;
+  }
+}
+
+async function courierSyncAll(opts = {}) {
+  const c = Courier.cfg();
+  if (!c.enabled) { toast('Enable Courier APIs in Settings first', 'warn', 'alert'); return; }
+  const list = S.orders.filter((o) => o.tracking && (o.fulfilment === 'shipped' || o.fulfilment === 'packed') && o.courierProvider !== 'manual' && Courier.configured(o.courierProvider || o.courier));
+  if (!list.length) { toast('No API-tracked shipments to sync yet', 'info', 'info'); return; }
+  let ok = 0; let changed = 0; let failed = 0;
+  const btn = document.querySelector('[data-action="courier-sync-all"]');
+  if (btn) { btn.disabled = true; btn.innerHTML = `${ic('refresh', 15)} Syncing…`; }
+  try {
+    for (const o of list) {
+      try { const r = await courierSyncOrder(o.id, { silent: true }); ok++; if (r && r.changed) changed++; }
+      catch (e) { failed++; }
+    }
+    render();
+    toast(`Synced ${ok} shipment${ok === 1 ? '' : 's'}${changed ? ` · ${changed} updated` : ''}${failed ? ` · ${failed} failed` : ''}`, failed ? 'warn' : 'ok', 'refresh');
+  } finally {
+    if (btn) { btn.disabled = false; btn.innerHTML = `${ic('refresh', 15)} Sync tracking`; }
+  }
+}
+
+async function courierCheckBalance(providerKey) {
+  try {
+    const res = await Courier.getBalance(providerKey);
+    const val = res.balance == null ? 'Balance unavailable' : `${money(res.balance)}`;
+    toast(`${res.providerName}: ${val}`, 'ok', 'wallet');
+    return res;
+  } catch (err) {
+    toast(err && err.message ? err.message.slice(0, 180) : 'Balance check failed', 'bad', 'alert');
+    throw err;
+  }
+}
+
+let _courierPoll = null;
+function configureCourierPolling() {
+  if (_courierPoll) { clearInterval(_courierPoll); _courierPoll = null; }
+  const c = Courier.cfg();
+  if (!c.enabled || !c.autoSync) return;
+  _courierPoll = setInterval(() => {
+    if (document.hidden) return;
+    courierSyncAll({ silent: true }).catch(() => {});
+  }, 120000);
+}
+
 function openTrackingModal(id) {
   const o = findOrder(id);
   if (!o) return;
@@ -5774,7 +6433,8 @@ function openTrackingModal(id) {
     <form id="trackingForm" data-id="${esc(o.id)}" novalidate>
       <div class="modal__body">
         <div class="form-grid">
-          <div class="field"><label for="trackCourier">Courier</label><input class="input" id="trackCourier" type="text" value="${esc(o.courier || '')}" maxlength="60"></div>
+          <div class="field field--full"><label for="trackProvider">Courier service</label><select class="input" id="trackProvider">${courierSelectOptions(o.courierProvider || 'manual')}</select></div>
+          <div class="field"><label for="trackCourier">Courier label</label><input class="input" id="trackCourier" type="text" value="${esc(o.courier || '')}" maxlength="60"></div>
           <div class="field"><label for="trackNumber">Tracking / reference</label><input class="input" id="trackNumber" type="text" value="${esc(o.tracking || '')}" maxlength="80"></div>
         </div>
       </div>
@@ -5791,8 +6451,10 @@ function saveTrackingForm(id) {
   if (!o) return;
   const courier = (document.getElementById('trackCourier')?.value || '').trim().slice(0, 60);
   const tracking = (document.getElementById('trackNumber')?.value || '').trim().slice(0, 80);
+  const provider = document.getElementById('trackProvider')?.value || o.courierProvider || 'manual';
   o.courier = courier || o.courier || null;
   o.tracking = tracking || o.tracking || null;
+  o.courierProvider = provider;
   saveState(); closeModal(); refreshOrderView(id); render();
   toast('Tracking details saved', 'ok', 'checkCircle');
 }
@@ -5839,6 +6501,17 @@ function cancelOrder(id) {
   refreshOrderView(id);
   render();
   toast(`${o.invoice} cancelled — items returned to stock`, 'info', 'undo');
+  if (o.courierProvider && o.courierProvider !== 'manual' && (o.consignmentId || o.tracking) && Courier.configured(o.courierProvider)) {
+    Courier.cancelShipment(o).then(() => {
+      o.timeline.push({ status: 'courier_cancelled', at: new Date().toISOString(), note: `Cancellation sent to ${o.courier}` });
+      saveState();
+      toast(`Cancellation sent to ${o.courier}`, 'ok', 'truck');
+    }).catch((err) => {
+      o.timeline.push({ status: 'courier_error', at: new Date().toISOString(), note: `Cancel failed: ${(err && err.message || '').slice(0, 160)}` });
+      saveState();
+      toast(`Order cancelled locally; courier cancel failed: ${(err && err.message || '').slice(0, 90)}`, 'warn', 'alert');
+    });
+  }
 }
 function sellAgain(id) {
   const o = findOrder(id);
@@ -6081,6 +6754,119 @@ function clearField(field) {
   render({ focusId: field });
   const el = document.getElementById(field);
   if (el) el.focus();
+}
+
+/* ------------------------------------------------------------------ courier setup actions */
+function courierConfigValues() {
+  const val = (id) => { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
+  const chk = (id) => { const el = document.getElementById(id); return !!(el && el.checked); };
+  const providers = {};
+  for (const p of Courier.listProviders()) {
+    if (p.key === 'manual') { providers.manual = { ...(S.settings.courier.providers.manual || {}), enabled: true, mode: 'manual' }; continue; }
+    const enabledEl = document.querySelector(`[data-courier-toggle="${p.key}"]`);
+    const next = { ...(S.settings.courier.providers[p.key] || p) };
+    next.enabled = !!(enabledEl && enabledEl.checked);
+    document.querySelectorAll(`[data-courier-provider="${p.key}"][data-courier-field]`).forEach((el) => {
+      const f = el.dataset.courierField;
+      if (f) next[f] = el.value.trim();
+    });
+    providers[p.key] = next;
+  }
+  return {
+    enabled: chk('courierEnabled'),
+    autoSend: chk('courierAutoSend'),
+    autoSync: chk('courierAutoSync'),
+    defaultProvider: val('courierDefault') || 'manual',
+    contactName: val('courierContactName').slice(0, 80),
+    contactPhone: val('courierContactPhone').slice(0, 24),
+    pickupAddress: val('courierPickupAddress').slice(0, 160),
+    providers,
+  };
+}
+
+function saveCourierConfig() {
+  S.settings.courier = courierConfigValues();
+  saveState();
+  configureCourierPolling();
+  render();
+  toast('Courier setup saved', 'ok', 'checkCircle');
+}
+
+function resetCourierConfig() {
+  openConfirm({
+    eyebrow: 'Courier APIs', title: 'Clear saved <em>credentials?</em>', danger: true,
+    body: 'This removes all courier keys, tokens and custom API paths from this device. Orders and their tracking numbers stay intact.',
+    confirmLabel: 'Clear keys', cancelLabel: 'Keep keys', action: 'confirm-courier-reset',
+  });
+}
+
+function confirmResetCourierConfig() {
+  const c = S.settings.courier || {};
+  S.settings.courier = {
+    ...DEFAULT_SETTINGS.courier,
+    enabled: false, autoSend: false, autoSync: false, defaultProvider: 'manual',
+    providers: JSON.parse(JSON.stringify(DEFAULT_SETTINGS.courier.providers)),
+  };
+  saveState();
+  configureCourierPolling();
+  closeModal();
+  render();
+  toast('Courier credentials cleared', 'info', 'refresh');
+}
+
+function courierResultBox(title, body, tone = 'muted') {
+  const box = document.getElementById('courierResult');
+  if (!box) return;
+  box.innerHTML = `<div class="callout callout--${tone}" style="margin-top:12px">${ic(tone === 'muted' ? 'info' : 'alert', 15)}<span><b>${esc(title)}</b>${body ? ` — ${esc(body)}` : ''}</span></div>`;
+}
+
+async function courierTestConnection(key) {
+  const c = courierConfigValues();
+  S.settings.courier = c;
+  saveState();
+  const p = Courier.provider(key);
+  if (p.key === 'manual') { courierResultBox('Manual', 'No API connection needed.'); return; }
+  if (!Courier.configured(p.key)) { courierResultBox(`${p.name} not configured`, 'Save the required fields first.'); toast('Save the required fields first', 'warn', 'alert'); return; }
+  try {
+    let res;
+    if (p.key === 'pathao') res = await Courier.listStores('pathao');
+    else if (p.key === 'steadfast') res = await Courier.getBalance('steadfast');
+    else res = await Courier.getBalance('scs');
+    courierResultBox(`${p.name} connected`, JSON.stringify(res.balance != null ? { balance: res.balance } : (Array.isArray(res.items) ? { stores: res.items.length } : res.raw || res)).slice(0, 300), 'muted');
+    toast(`${p.name} connection OK`, 'ok', 'checkCircle');
+    return res;
+  } catch (err) {
+    const msg = err && err.message ? err.message : 'Connection failed';
+    courierResultBox(`${p.name} connection failed`, msg, 'due');
+    toast(msg.slice(0, 180), 'bad', 'alert');
+    throw err;
+  }
+}
+
+async function courierFetchCatalog(kind, key) {
+  const c = courierConfigValues();
+  S.settings.courier = c;
+  saveState();
+  try {
+    const res = kind === 'stores' ? await Courier.listStores(key)
+      : kind === 'cities' ? await Courier.listCities(key)
+      : await Courier.listZones(key, document.getElementById('courierPathaoCityId')?.value || Courier.provider(key).cityId);
+    const items = res.items || [];
+    const first = items.slice(0, 6).map((it) => {
+      const id = it.id ?? it.city_id ?? it.zone_id ?? it.store_id ?? '';
+      const name = it.name || it.city_name || it.zone_name || it.store_name || String(id);
+      return `<div class="mini-order" style="cursor:default"><div class="mini-order__copy"><div class="mini-order__inv">${esc(name)}</div><div class="mini-order__meta">ID ${esc(id)}</div></div><button class="btn btn--soft btn--sm" type="button" data-action="courier-apply-result" data-provider="${esc(key)}" data-field="${kind === 'stores' ? 'storeId' : kind === 'cities' ? 'cityId' : 'zoneId'}" data-value="${esc(id)}">Use</button></div>`;
+    }).join('');
+    const box = document.getElementById('courierResult');
+    if (box) box.innerHTML = `<div class="callout callout--muted" style="display:block;margin-top:12px"><b>${esc(kind)} (${items.length})</b>${first || '<div class="cell-sub">No items returned.</div>'}</div>`;
+    toast(`${items.length} ${kind} loaded`, 'ok', 'checkCircle');
+    return res;
+  } catch (err) {
+    const msg = err && err.message ? err.message : 'Could not load list';
+    courierResultBox(`Could not load ${kind}`, msg, 'due');
+    toast(msg.slice(0, 180), 'bad', 'alert');
+    throw err;
+  }
 }
 
 
@@ -6498,6 +7284,31 @@ function handleAction(action, el) {
     case 'order-mark-packed': markOrderPacked(data.id); break;
     case 'order-ship': openShipModal(data.id); break;
     case 'order-edit-tracking': openTrackingModal(data.id); break;
+    case 'order-sync-status': courierSyncOrder(data.id).catch(() => {}); break;
+    case 'courier-sync-all': courierSyncAll().catch(() => {}); break;
+    case 'courier-save-config': saveCourierConfig(); break;
+    case 'courier-reset-config': resetCourierConfig(); break;
+    case 'courier-balance': courierCheckBalance(data.provider || Courier.cfg().defaultProvider).catch(() => {}); break;
+    case 'courier-test': courierTestConnection(data.provider || Courier.cfg().defaultProvider).catch(() => {}); break;
+    case 'courier-toggle-secret': {
+      const el = document.getElementById('courierSecret_' + data.provider);
+      if (el) el.type = el.type === 'password' ? 'text' : 'password';
+      break;
+    }
+    case 'courier-fetch-stores': courierFetchCatalog('stores', data.provider).catch(() => {}); break;
+    case 'courier-fetch-cities': courierFetchCatalog('cities', data.provider).catch(() => {}); break;
+    case 'courier-fetch-zones': courierFetchCatalog('zones', data.provider).catch(() => {}); break;
+    case 'courier-apply-result': {
+      const key = data.field;
+      const val = data.value;
+      if (key && val != null) {
+        const root = S.settings.courier.providers[data.provider] || (S.settings.courier.providers[data.provider] = {});
+        root[key] = val;
+        saveState(); render();
+        toast(`${key} set to ${val}`, 'ok', 'checkCircle');
+      }
+      break;
+    }
     case 'order-delivered': deliverOrder(data.id); break;
     case 'order-cancel': {
       const o = findOrder(data.id);
@@ -6510,6 +7321,7 @@ function handleAction(action, el) {
       break;
     }
     case 'confirm-cancel-order': cancelOrder(data.id); break;
+    case 'confirm-courier-reset': confirmResetCourierConfig(); break;
     case 'sell-again': sellAgain(data.id); break;
     case 'receipt-open-order': {
       closeModal();
@@ -6627,12 +7439,17 @@ function handleSubmit(e) {
   if (form.id === 'shipForm') {
     e.preventDefault();
     const id = form.dataset.id;
-    shipOrder(id, document.getElementById('shipCourier')?.value, document.getElementById('shipTracking')?.value, document.getElementById('shipNote')?.value);
+    shipOrder(id, document.getElementById('shipProvider')?.value, document.getElementById('shipCourier')?.value, document.getElementById('shipTracking')?.value, document.getElementById('shipNote')?.value);
     return;
   }
   if (form.id === 'trackingForm') {
     e.preventDefault();
     saveTrackingForm(form.dataset.id);
+    return;
+  }
+  if (form.id === 'courierForm') {
+    e.preventDefault();
+    saveCourierConfig();
     return;
   }
 }
@@ -6649,6 +7466,18 @@ function handleChange(e) {
     return;
   }
   const id = t.id;
+  if (t.dataset && t.dataset.courierToggle) {
+    const p = S.settings.courier.providers[t.dataset.courierToggle];
+    if (p) { p.enabled = !!t.checked; saveState(); render(); }
+    return;
+  }
+  if (id === 'courierEnabled' || id === 'courierAutoSend' || id === 'courierAutoSync' || id === 'courierDefault') {
+    S.settings.courier = courierConfigValues();
+    saveState();
+    configureCourierPolling();
+    render();
+    return;
+  }
   if (id === 'cartCustomer') { setCartCustomer(t.value); return; }
   if (id === 'invCat') { U.invCat = t.value || 'All'; render(); return; }
   if (id === 'movType') { U.invStatus = t.value || 'all'; render(); return; }
@@ -6756,6 +7585,7 @@ function boot() {
 
   currentRoute = '';
   render();
+  configureCourierPolling();
 
   // Android hardware / gesture back: close the top overlay first, then return home.
   window.__stockpointBack = function () {
